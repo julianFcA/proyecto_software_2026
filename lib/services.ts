@@ -258,6 +258,19 @@ export function formatDistance(km: number): string {
   return `${km.toString().replace(".", ",")} km`;
 }
 
+/**
+ * Slug usado por `/providers/[id]` a partir del nombre del proveedor.
+ * `Clínica Veterinaria Oliva` → `clinica-veterinaria-oliva`.
+ */
+export function providerSlug(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 /** Fecha local en formato ISO corto (`YYYY-MM-DD`). */
 export function toISODate(date: Date): string {
   const month = `${date.getMonth() + 1}`.padStart(2, "0");

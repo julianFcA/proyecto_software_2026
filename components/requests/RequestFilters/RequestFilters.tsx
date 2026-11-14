@@ -1,36 +1,41 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import SearchBar from "@/components/ui/SearchBar/SearchBar";
 import Select from "@/components/ui/Select";
 import Search from "@/components/icons/search";
+import {
+  DATE_FILTER_OPTIONS,
+  STATUS_FILTER_OPTIONS,
+  type DateFilter,
+  type RequestFilterState,
+  type StatusFilter,
+} from "@/components/requests/data";
 
-/** Opciones visuales del filtro de estado (filtrado real fuera de alcance). */
-const STATUS_OPTIONS = [
-  "Todos los estados",
-  "Pendiente",
-  "Aprobada",
-  "Cancelada",
-] as const;
-
-/** Opciones visuales del filtro de fecha (filtrado real fuera de alcance). */
-const DATE_OPTIONS = ["Todas las fechas", "Este mes", "Mes anterior"] as const;
+export interface RequestFiltersProps {
+  filters: RequestFilterState;
+  onSearchChange: (value: string) => void;
+  onStatusChange: (value: StatusFilter) => void;
+  onDateChange: (value: DateFilter) => void;
+}
 
 /**
  * Fila de filtros del historial: búsqueda + estado + fecha.
  *
- * La interacción queda preparada (estado local del cliente) pero **no** se
- * aplica filtrado real sobre los datos de esta fase.
+ * Componente controlado: el estado y el filtrado real viven en
+ * `RequestHistoryCard`, que delega aquí solo la captura de cambios.
  */
-export default function RequestFilters() {
+export default function RequestFilters({
+  filters,
+  onSearchChange,
+  onStatusChange,
+  onDateChange,
+}: RequestFiltersProps) {
   const searchId = useId();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<string>(STATUS_OPTIONS[0]);
-  const [date, setDate] = useState<string>(DATE_OPTIONS[0]);
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_220px_220px]">
-      {/* Búsqueda por mascota o servicio. */}
+      {/* Búsqueda por mascota, servicio, proveedor o id. */}
       <div className="flex min-w-0 flex-col gap-2">
         <label htmlFor={searchId} className="text-label font-bold text-body">
           Buscar solicitud
@@ -39,8 +44,8 @@ export default function RequestFilters() {
           id={searchId}
           icon={Search}
           name="request-search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          value={filters.search}
+          onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Buscar mascota o servicio..."
           className="h-12 rounded-input border border-border bg-surface px-3.5"
         />
@@ -48,16 +53,16 @@ export default function RequestFilters() {
 
       <Select
         label="Estado"
-        options={STATUS_OPTIONS}
-        value={status}
-        onChange={setStatus}
+        options={STATUS_FILTER_OPTIONS}
+        value={filters.status}
+        onChange={(value) => onStatusChange(value as StatusFilter)}
       />
 
       <Select
         label="Fecha"
-        options={DATE_OPTIONS}
-        value={date}
-        onChange={setDate}
+        options={DATE_FILTER_OPTIONS}
+        value={filters.date}
+        onChange={(value) => onDateChange(value as DateFilter)}
       />
     </div>
   );

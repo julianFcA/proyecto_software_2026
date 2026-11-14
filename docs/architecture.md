@@ -15,6 +15,8 @@ analisis_dise-o_sistema_2026/
 │   │   │   └── page.tsx      # /dashboard: SOLO composición de los bloques del Dashboard
 │   │   ├── my-pets/
 │   │   │   └── page.tsx      # /my-pets: SOLO composición de los bloques de Mis Mascotas
+│   │   ├── requests/
+│   │   │   └── page.tsx      # /requests: historial de solicitudes con filtros en cliente
 │   │   └── services/
 │   │       └── page.tsx      # /services: SOLO composición del catálogo de servicios
 │   ├── globals.css           # Tailwind v4: @import "tailwindcss" + @theme con tokens
@@ -66,6 +68,13 @@ analisis_dise-o_sistema_2026/
 │   │   ├── RequestServiceEmpty/    # estado sin mascotas + CTA a `/my-pets`
 │   │   ├── RequestServiceHeader/   # encabezado de la ruta
 │   │   └── RequestNextSteps/       # bloque "¿Qué pasa después?"
+│   ├── requests/             # Bloques del historial de solicitudes (`/requests`)
+│   │   ├── RequestHistoryHeader/   # H1 y descripción
+│   │   ├── RequestStats/           # 3 KPI del historial
+│   │   ├── RequestHistoryCard/     # estado y filtrado en cliente
+│   │   ├── RequestFilters/         # búsqueda + estado + fecha (controlados)
+│   │   ├── RequestHistoryTable/    # tabla + estado sin resultados
+│   │   └── RequestPagination/      # resumen y controles
 │   ├── services/             # Bloques del catálogo de servicios (app autenticada)
 │   │   ├── ServicesHeader/         # eyebrow + H1 + descripción + bloque de confianza
 │   │   ├── ServiceCategories/      # tabs de categoría (filtran el catálogo)
@@ -182,7 +191,7 @@ Los bloques son Server Components sin estado: los datos son estáticos de refere
 |---|---|---|
 | `MyPetsView` | — | Client Component: límite de composición de la página. Lee la colección con `usePets`, mantiene una única instancia de `AddPetModal` para crear/editar, conecta eliminar y decide qué bloques se muestran (`pets.length > 0`) |
 | `MyPetsHeader` | `onAddPet` | `<h1>` "Mis Mascotas", descripción y CTA "Agregar Mascota" que abre el modal compartido |
-| `AddPetModal` | `open`, `onClose`, `pet?` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie, raza dependiente de la especie, edad, peso y dropzone de foto opcional (JPG/PNG hasta 5 MB, guardada como data URL). Valida en cliente, cierra con X/Cancelar/Escape (limpiando el formulario) y persiste con `createPet`/`updatePet`; sin API ni backend |
+| `AddPetModal` | `open`, `onClose`, `pet?` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie, raza dependiente de la especie, edad, peso y dropzone de foto opcional (JPG/PNG hasta 5 MB). La foto se convierte a data URL base64 al elegirla y las imágenes grandes se reducen/recomprimen antes de persistir. Valida en cliente, cierra con X/Cancelar/Escape (limpiando el formulario) y persiste con `createPet`/`updatePet`; sin API ni backend |
 | `MyPetsStats` | `petCount` | Tres cards KPI: total de mascotas dinámico, solicitudes activas y próxima cita (datos de referencia). Solo se renderiza cuando hay mascotas |
 | `PetList` | `pets`, `onAddPet`, `onEditPet`, `onDeletePet` | Encabezado con contador real y `EmptyPetsState` o cuadrícula 1 / 2 / 3 columnas de `PetCard` |
 | `EmptyPetsState` | `onAddPet` | Estado vacío centrado con `dog_cat.svg` decorativo, título, descripción y CTA "Agregar mi primera mascota" que abre el modal compartido |
@@ -214,6 +223,19 @@ La página es un Server Component que compone el encabezado y envuelve `RequestS
 
 `lib/use-pets.ts` expone `usePets()` sobre `useSyncExternalStore`: el servidor devuelve la colección vacía, el cliente lee `localStorage` al suscribirse y las vistas se actualizan con el evento interno o con `storage` entre pestañas. `hydrated` distingue "aún no se leyó" de "no hay mascotas". Ninguna operación accede a `localStorage` durante el render del servidor.
 
+### Bloques del Historial de Solicitudes (`/requests`)
+
+| Componente | Props | Comportamiento |
+|---|---|---|
+| `RequestHistoryHeader` | — | `<h1>` y descripción de la ruta |
+| `RequestStats` | — | Tres KPI de referencia (totales, pendientes y aprobadas) |
+| `RequestHistoryCard` | — | Client Component: mantiene búsqueda/estado/fecha, filtra con `filterRequests` y pasa el resultado a la tabla y la paginación |
+| `RequestFilters` | `filters`, `onSearchChange`, `onStatusChange`, `onDateChange` | Fila controlada de búsqueda + `Select` de estado + `Select` de fecha |
+| `RequestHistoryTable` | `requests` | Tabla con scroll horizontal interno; muestra "No se encontraron solicitudes…" cuando el filtro no devuelve filas |
+| `RequestPagination` | `total` | Resumen dinámico (`Mostrando 1–N de N` o `Sin solicitudes para mostrar`) y controles preparados para paginación real |
+
+`components/requests/data.ts` contiene el historial de referencia, las opciones de filtro y `filterRequests`: búsqueda insensible a mayúsculas por servicio, mascota, proveedor o id; estado por valor semántico; y fecha por mes natural (actual o anterior) usando `isoDate`. El filtrado es 100 % cliente y no altera los datos de referencia.
+
 ### Bloques de Servicios (`/services`)
 
 | Componente | Props | Comportamiento |
@@ -222,7 +244,7 @@ La página es un Server Component que compone el encabezado y envuelve `RequestS
 | `ServiceCategories` | `value`, `onChange` | Tabs de categoría (`Tag`); en mobile/tablet se desplazan horizontalmente |
 | `ServicesFilters` | `filters`, `totalCount`, `categoryCounts`, `locations`, `priceBounds`, `onChange`, `onClear`, `onClose?`, `onApply?`, `className?` | Sidebar propio de Services (no es el Aside global); comunica cambios parciales del estado. `onClose`/`onApply` añaden el cierre y el botón "Aplicar filtros" que solo se pintan por debajo de `xl` |
 | `ServicesToolbar` | `resultCount`, `sort`, `onSortChange`, `query`, `onClearQuery` | Contador dinámico (`aria-live`), término de búsqueda activo y `Select` de orden |
-| `ServiceCard` | `service`, `favorite`, `onToggleFavorite` | Card con `next/image`, `Badge` de categoría, favorito (`aria-label`/`aria-pressed`), proveedor verificado, ubicación + distancia, precio/unidad, rating y CTA |
+| `ServiceCard` | `service`, `favorite`, `onToggleFavorite` | Card con `next/image`, `Badge` de categoría, favorito (`aria-label`/`aria-pressed`), proveedor verificado (nombre enlazado a `/providers/[id]` con `providerSlug`), ubicación + distancia, precio/unidad, rating y CTA |
 | `ServicesGrid` | `services`, `favorites`, `onToggleFavorite`, `onClearFilters` | 1 columna → 2 (`sm`) → 3 (`2xl`); delega el estado vacío en `ServicesEmpty` |
 | `ServicesEmpty` | `onClear` | Mensaje de "sin resultados" + "Limpiar filtros" |
 | `ServicesPagination` | `page`, `totalItems`, `onPageChange` | Calcula páginas desde `totalItems`, resumen "Mostrando X–Y de Z" y botones con `aria-current` |
@@ -272,6 +294,7 @@ Alcance aprobado: **comportamiento en cliente, sin backend, autenticación ni AP
 | Services favoritos | Toggle corazón (estado normal ↔ guardado) |
 | Mis Mascotas | Crear, editar y eliminar mascotas contra `localStorage`; validación en cliente; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
 | Solicitar Servicio | Mascota y servicio desde la colección local y el JSON; validación de fecha/hora; envío simulado que persiste la solicitud en `localStorage`; estado sin mascotas con CTA |
+| Historial de solicitudes | Búsqueda y filtros de estado/fecha aplicados en cliente sobre el historial; estado sin resultados y resumen de paginación dinámico |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
 | Footer / enlaces | Hover; hrefs placeholder |
 

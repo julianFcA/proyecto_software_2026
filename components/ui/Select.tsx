@@ -61,6 +61,7 @@ export default function Select({
   const [open, setOpen] = useState(false);
   const [internalValue, setInternalValue] = useState<string | undefined>(undefined);
   const [highlightIndex, setHighlightIndex] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const selectedValue = value ?? internalValue;
   const selectedIndex = selectedValue
@@ -98,6 +99,15 @@ export default function Select({
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [open]);
+
+  // Mantiene visible la opción resaltada cuando la lista tiene scroll interno.
+  useEffect(() => {
+    if (!open) return;
+    const option = listRef.current?.children[highlightIndex];
+    if (option instanceof HTMLElement) {
+      option.scrollIntoView({ block: "nearest" });
+    }
+  }, [highlightIndex, open]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
@@ -189,9 +199,10 @@ export default function Select({
 
       {open ? (
         <ul
+          ref={listRef}
           id={listId}
           role="listbox"
-          className="absolute top-full z-10 mt-2 w-full rounded-input border border-border bg-surface py-2 shadow-card"
+          className="absolute top-full z-10 mt-2 max-h-60 w-full overflow-y-auto overscroll-contain rounded-input border border-border bg-surface py-2 shadow-card"
         >
           {options.map((option, index) => {
             const isSelected = option === selectedValue;

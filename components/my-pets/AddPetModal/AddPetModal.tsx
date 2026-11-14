@@ -74,6 +74,11 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const ACCEPTED_MIME_TYPES = ["image/jpeg", "image/png"];
 const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".png"];
 
+/** Lado máximo y calidad al recomprimir fotos grandes antes de guardarlas. */
+const MAX_STORED_IMAGE_SIDE = 1000;
+const MAX_INLINE_DATA_URL_LENGTH = 600_000;
+const JPEG_QUALITY = 0.82;
+
 /* El Input y el Select del kit fijan fondo blanco en el control; el formulario
    del Modal usa el fondo #f1f3f5 definido para esta pieza. Se aplica desde el
    wrapper para no alterar los componentes compartidos. */
@@ -96,6 +101,50 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
     reader.readAsDataURL(file);
   });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("No se pudo procesar la imagen."));
+    image.src = src;
+  });
+}
+
+/**
+ * Convierte la fotografía a un data URL base64 listo para `localStorage`.
+ *
+ * Las imágenes pequeñas se guardan tal cual; las grandes se reducen y
+ * recomprimen en JPEG para no agotar la cuota del navegador. El resultado
+ * siempre es una cadena `data:image/...;base64,...`.
+ */
+async function fileToPetPhoto(file: File): Promise<string> {
+  const original = await readFileAsDataUrl(file);
+  if (original.length <= MAX_INLINE_DATA_URL_LENGTH) return original;
+
+  try {
+    const image = await loadImage(original);
+    const scale = Math.min(
+      1,
+      MAX_STORED_IMAGE_SIDE / Math.max(image.width, image.height)
+    );
+    const width = Math.max(1, Math.round(image.width * scale));
+    const height = Math.max(1, Math.round(image.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const context = canvas.getContext("2d");
+    if (!context) return original;
+
+    context.drawImage(image, 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+  } catch {
+    /* Si el navegador no puede recomprimir, se conserva el original. */
+    return original;
+  }
 }
 
 export interface AddPetModalProps {
@@ -132,17 +181,17 @@ export default function AddPetModal({
     pet ? formFromPet(pet) : { ...INITIAL_FORM },
   );
   const [errors, setErrors] = useState<FormErrors>({});
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [existingPhoto, setExistingPhoto] = useState<string | null>(
-    pet?.photo ?? null,
-  );
+  const [photo, setPhoto] = useState<string | null>(pet?.photo ?? null);
+  const [photoName, setPhotoName] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const photoReadId = useRef(0);
   const titleId = useId();
 
   const resetForm = useCallback(() => {
@@ -150,11 +199,13 @@ export default function AddPetModal({
       clearTimeout(saveTimer.current);
       saveTimer.current = null;
     }
+    photoReadId.current += 1;
     setForm({ ...INITIAL_FORM });
     setErrors({});
     setPhoto(null);
-    setExistingPhoto(null);
+    setPhotoName(null);
     setPhotoError(null);
+    setReadingPhoto(false);
     setSaveError(null);
     setDragging(false);
     setSaving(false);
@@ -204,9 +255,13 @@ export default function AddPetModal({
     }));
   };
 
-  const handlePhoto = (file: File | undefined) => {
+  const handlePhoto = async (file: File | undefined) => {
     setPhotoError(null);
     if (!file) return;
+
+    /* Invalida cualquier lectura anterior que aún esté en curso. */
+    const readId = photoReadId.current + 1;
+    photoReadId.current = readId;
 
     const extension = file.name
       .slice(file.name.lastIndexOf("."))
@@ -216,22 +271,42 @@ export default function AddPetModal({
       ACCEPTED_EXTENSIONS.includes(extension);
 
     if (!hasValidType) {
+      setReadingPhoto(false);
       setPhoto(null);
+      setPhotoName(null);
       setPhotoError("El archivo debe ser JPG o PNG.");
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
+      setReadingPhoto(false);
       setPhoto(null);
+      setPhotoName(null);
       setPhotoError("La imagen no puede superar los 5 MB.");
       return;
     }
-    setPhoto(file);
+
+    setReadingPhoto(true);
+    try {
+      /* Se convierte en el momento de elegirla: la mascota siempre se guarda
+         en `localStorage` con un data URL base64, nunca con un objeto File. */
+      const dataUrl = await fileToPetPhoto(file);
+      if (photoReadId.current !== readId) return;
+      setPhoto(dataUrl);
+      setPhotoName(file.name);
+    } catch {
+      if (photoReadId.current !== readId) return;
+      setPhoto(null);
+      setPhotoName(null);
+      setPhotoError("No pudimos procesar la imagen. Inténtalo de nuevo.");
+    } finally {
+      if (photoReadId.current === readId) setReadingPhoto(false);
+    }
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
-    handlePhoto(event.dataTransfer.files?.[0]);
+    void handlePhoto(event.dataTransfer.files?.[0]);
   };
 
   const validate = (): FormErrors => {
@@ -265,7 +340,7 @@ export default function AddPetModal({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saving) return;
+    if (saving || readingPhoto) return;
 
     const nextErrors = validate();
     setErrors(nextErrors);
@@ -275,8 +350,6 @@ export default function AddPetModal({
     setSaving(true);
 
     try {
-      const photoValue = photo ? await readFileAsDataUrl(photo) : existingPhoto;
-
       /* Pequeña pausa para conservar el estado Loading del botón del kit. */
       await new Promise<void>((resolve) => {
         saveTimer.current = setTimeout(() => {
@@ -293,7 +366,7 @@ export default function AddPetModal({
         ageUnit: "años" as const,
         weight: Number(form.weight),
         weightUnit: "kg" as const,
-        photo: photoValue,
+        photo,
       };
 
       if (pet) {
@@ -449,8 +522,17 @@ export default function AddPetModal({
                     : "border-form-border-dashed bg-form-surface",
               ].join(" ")}
             >
-              <span className="flex size-18 shrink-0 items-center justify-center rounded-chip bg-chip text-primary-500">
-                <Camera className="size-7" aria-hidden="true" />
+              <span className="flex size-18 shrink-0 items-center justify-center overflow-hidden rounded-chip bg-chip text-primary-500">
+                {photo ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={photo}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <Camera className="size-7" aria-hidden="true" />
+                )}
               </span>
 
               <div className="flex min-w-0 flex-1 flex-col items-center gap-2 md:items-start">
@@ -463,7 +545,8 @@ export default function AddPetModal({
 
                 <Button
                   type="secondary"
-                  label="Seleccionar archivo"
+                  label={readingPhoto ? "Procesando…" : "Seleccionar archivo"}
+                  state={readingPhoto ? "loading" : "default"}
                   onClick={() => fileInputRef.current?.click()}
                   className="justify-center"
                 />
@@ -474,15 +557,15 @@ export default function AddPetModal({
                   accept="image/jpeg,image/png"
                   className="sr-only"
                   onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    handlePhoto(event.target.files?.[0])
+                    void handlePhoto(event.target.files?.[0])
                   }
                 />
 
-                {photo ? (
+                {photoName ? (
                   <p className="max-w-full truncate text-note text-primary-600">
-                    Archivo seleccionado: {photo.name}
+                    Archivo seleccionado: {photoName}
                   </p>
-                ) : existingPhoto ? (
+                ) : photo ? (
                   <p className="max-w-full truncate text-note text-primary-600">
                     Fotografía actual cargada
                   </p>
@@ -513,7 +596,7 @@ export default function AddPetModal({
             <Button
               submit
               label={isEditing ? "Guardar cambios" : "Guardar"}
-              state={saving ? "loading" : "default"}
+              state={saving || readingPhoto ? "loading" : "default"}
               className="w-full justify-center"
             />
           </footer>

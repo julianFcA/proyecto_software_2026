@@ -1,6 +1,6 @@
 import ChevronRight from "@/components/icons/chevron-right";
 import RequestStatus from "@/components/requests/RequestStatus/RequestStatus";
-import { requests, type PetServiceRequest } from "@/components/requests/data";
+import type { PetServiceRequest } from "@/components/requests/data";
 
 const COLUMNS = [
   { key: "service", label: "Servicio" },
@@ -11,12 +11,19 @@ const COLUMNS = [
   { key: "status", label: "Estado" },
 ] as const;
 
+export interface RequestHistoryTableProps {
+  /** Solicitudes ya filtradas por la tarjeta contenedora. */
+  requests: readonly PetServiceRequest[];
+}
+
 /**
  * Tabla del historial de solicitudes. En Tablet/Mobile la tabla conserva su
  * composición y se desplaza horizontalmente **dentro** de su contenedor, para
  * no generar overflow en la página (docs/responsive.md).
  */
-export default function RequestHistoryTable() {
+export default function RequestHistoryTable({
+  requests,
+}: RequestHistoryTableProps) {
   return (
     /* `relative`: contiene los elementos visualmente ocultos (`sr-only`) de la
        tabla, que de otro modo escapan del scroll y ensanchan la página. */
@@ -45,9 +52,20 @@ export default function RequestHistoryTable() {
         </thead>
 
         <tbody className="divide-y divide-border">
-          {requests.map((request) => (
-            <RequestRow key={request.id} request={request} />
-          ))}
+          {requests.length === 0 ? (
+            <tr>
+              <td
+                colSpan={COLUMNS.length + 1}
+                className="px-4 py-10 text-center text-control-sm text-secondary"
+              >
+                No se encontraron solicitudes con los filtros seleccionados.
+              </td>
+            </tr>
+          ) : (
+            requests.map((request) => (
+              <RequestRow key={request.id} request={request} />
+            ))
+          )}
         </tbody>
       </table>
     </div>

@@ -1,11 +1,17 @@
 import Image from "next/image";
+import Link from "next/link";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Heart from "@/components/icons/heart";
 import MapPin from "@/components/icons/map-pin";
 import ShieldCheck from "@/components/icons/shield-check";
 import Star from "@/components/icons/star";
-import { formatDistance, formatPrice, type Service } from "@/lib/services";
+import {
+  formatDistance,
+  formatPrice,
+  providerSlug,
+  type Service,
+} from "@/lib/services";
 
 export interface ServiceCardProps {
   service: Service;
@@ -70,7 +76,12 @@ export default function ServiceCard({
 
         <div className="flex flex-col gap-1.5">
           <p className="flex items-center gap-1.5 text-control-sm text-body">
-            <span className="min-w-0 truncate">{service.provider.name}</span>
+            <Link
+              href={`/providers/${providerSlug(service.provider.name)}`}
+              className="min-w-0 truncate text-primary-600 transition-colors hover:text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+            >
+              {service.provider.name}
+            </Link>
             {service.provider.verified ? (
               <>
                 <ShieldCheck

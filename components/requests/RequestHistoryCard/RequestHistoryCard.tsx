@@ -1,15 +1,43 @@
+"use client";
+
+import { useMemo, useState } from "react";
 import Button from "@/components/ui/Button";
 import Download from "@/components/icons/download";
 import Info from "@/components/icons/info";
 import RequestFilters from "@/components/requests/RequestFilters/RequestFilters";
 import RequestHistoryTable from "@/components/requests/RequestHistoryTable/RequestHistoryTable";
 import RequestPagination from "@/components/requests/RequestPagination/RequestPagination";
+import {
+  filterRequests,
+  INITIAL_REQUEST_FILTERS,
+  requests,
+  type DateFilter,
+  type RequestFilterState,
+  type StatusFilter,
+} from "@/components/requests/data";
 
 /**
  * Tarjeta principal del historial: título + indicador informativo, acción de
  * exportación (visual, sin exportación real), filtros, tabla y paginación.
+ *
+ * Client Component: concentra el estado de búsqueda/estado/fecha y aplica el
+ * filtrado en cliente sobre el historial. La tabla y la paginación reciben
+ * solo el resultado ya filtrado.
  */
 export default function RequestHistoryCard() {
+  const [filters, setFilters] = useState<RequestFilterState>(
+    INITIAL_REQUEST_FILTERS
+  );
+
+  const filteredRequests = useMemo(
+    () => filterRequests(requests, filters),
+    [filters]
+  );
+
+  const updateFilters = (patch: Partial<RequestFilterState>) => {
+    setFilters((current) => ({ ...current, ...patch }));
+  };
+
   return (
     <section
       aria-labelledby="request-history-title"
@@ -36,9 +64,14 @@ export default function RequestHistoryCard() {
         />
       </div>
 
-      <RequestFilters />
-      <RequestHistoryTable />
-      <RequestPagination />
+      <RequestFilters
+        filters={filters}
+        onSearchChange={(search) => updateFilters({ search })}
+        onStatusChange={(status: StatusFilter) => updateFilters({ status })}
+        onDateChange={(date: DateFilter) => updateFilters({ date })}
+      />
+      <RequestHistoryTable requests={filteredRequests} />
+      <RequestPagination total={filteredRequests.length} />
     </section>
   );
 }

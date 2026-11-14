@@ -167,7 +167,7 @@ Catálogo completo por sección del UI Kit, con variantes y propiedades. ✅ = r
 
 ### 5.4 Select — `99:738` ✅
 - Variantes: `State=Closed | Focused | Open | Disabled` (502×58.5 en kit)
-- En el Home (Asunto): Closed → 48px, blanco, borde `#dce7e3`, radio 10, valor placeholder + `chevron-down` 16px a la derecha. Implementar apertura (dropdown) en cliente.
+- En el Home (Asunto): Closed → 48px, blanco, borde `#dce7e3`, radio 10, valor placeholder + `chevron-down` 16px a la derecha. Implementar apertura (dropdown) en cliente. El panel abierto limita su alto a 240px (`max-h-60`) con scroll interno y mantiene visible la opción resaltada con teclado.
 
 ### 5.5 Checkbox — `97:343` ✅
 - Variantes: `State=Checked | Unchecked`

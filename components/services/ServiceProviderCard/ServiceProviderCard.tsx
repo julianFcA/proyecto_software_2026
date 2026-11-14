@@ -2,20 +2,10 @@ import Link from "next/link";
 import ArrowUpRight from "@/components/icons/arrow-up-right";
 import HeartHandshake from "@/components/icons/heart-handshake";
 import ShieldCheck from "@/components/icons/shield-check";
-import type { ServiceProvider } from "@/lib/services";
+import { providerSlug, type ServiceProvider } from "@/lib/services";
 
 export interface ServiceProviderCardProps {
   provider: ServiceProvider;
-}
-
-/** `/providers/[id]` usa el slug del proveedor: se deriva de su nombre. */
-function providerSlug(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 /**
