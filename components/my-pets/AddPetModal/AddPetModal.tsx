@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -17,6 +18,8 @@ import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Modal from "@/components/ui/Modal/Modal";
 import Select from "@/components/ui/Select";
+import type { Pet } from "@/lib/pets";
+import { createPet, updatePet } from "@/lib/storage/pets";
 
 const SPECIES = ["Felino", "Canino", "Ave", "Roedor"] as const;
 type Species = (typeof SPECIES)[number];
@@ -47,6 +50,20 @@ const INITIAL_FORM: AddPetForm = {
   weight: "",
 };
 
+function formFromPet(pet: Pet): AddPetForm {
+  const species = SPECIES.includes(pet.species as Species)
+    ? (pet.species as Species)
+    : INITIAL_SPECIES;
+
+  return {
+    name: pet.name,
+    species,
+    breed: pet.breed,
+    age: String(pet.age),
+    weight: String(pet.weight),
+  };
+}
+
 interface FormErrors {
   name?: string;
   age?: string;
@@ -63,30 +80,64 @@ const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".png"];
 const INPUT_CLASSES = "[&_input]:bg-form-input [&_input]:border-form-border";
 const SELECT_CLASSES = "[&>button]:bg-form-input";
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("No se pudo leer la imagen."));
+      }
+    };
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("No se pudo leer la imagen."));
+
+    reader.readAsDataURL(file);
+  });
+}
+
 export interface AddPetModalProps {
-  /** Estado de apertura controlado por la página de My Pets. */
+  /** Estado de apertura controlado por `MyPetsView`. */
   open: boolean;
   /** Cierra el modal (X, Cancelar o Escape). */
   onClose: () => void;
+  /** Mascota a editar; sin valor, el modal registra una nueva. */
+  pet?: Pet | null;
 }
 
 /**
- * Modal "Registrar Nueva Mascota" (`/my-pets`).
+ * Modal "Registrar Nueva Mascota" / "Editar Mascota" (`/my-pets`).
  *
  * Reutiliza el `Modal` (overlay + blur), `Input`, `Select` y `Button` del UI
  * Kit. Mantiene estado local del formulario, validación en cliente y la
- * dependencia Especie → Raza. El guardado es simulado: no hay API real.
+ * dependencia Especie → Raza. Al guardar crea o actualiza la mascota en la
+ * colección local (`localStorage`) mediante `lib/storage/pets.ts`; no hay API
+ * real, backend ni peticiones HTTP.
  *
  * Escape cierra el modal (y limpia el formulario). Si el dropdown de un
  * `Select` está abierto, su propio `preventDefault` evita que Escape cierre
  * también el modal. El `focus trap` queda fuera de esta fase porque `Modal`
  * todavía no lo implementa (docs/design-system.md §5.13).
  */
-export default function AddPetModal({ open, onClose }: AddPetModalProps) {
-  const [form, setForm] = useState<AddPetForm>(INITIAL_FORM);
+export default function AddPetModal({
+  open,
+  onClose,
+  pet = null,
+}: AddPetModalProps) {
+  const isEditing = pet !== null;
+
+  const [form, setForm] = useState<AddPetForm>(() =>
+    pet ? formFromPet(pet) : { ...INITIAL_FORM },
+  );
   const [errors, setErrors] = useState<FormErrors>({});
   const [photo, setPhoto] = useState<File | null>(null);
+  const [existingPhoto, setExistingPhoto] = useState<string | null>(
+    pet?.photo ?? null,
+  );
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -102,7 +153,9 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
     setForm({ ...INITIAL_FORM });
     setErrors({});
     setPhoto(null);
+    setExistingPhoto(null);
     setPhotoError(null);
+    setSaveError(null);
     setDragging(false);
     setSaving(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -132,6 +185,13 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
     },
     [],
   );
+
+  const breedOptions = useMemo(() => {
+    const options = BREEDS[form.species];
+    return form.breed && !options.includes(form.breed)
+      ? [form.breed, ...options]
+      : options;
+  }, [form.breed, form.species]);
 
   const handleSpeciesChange = (value: string) => {
     const species = SPECIES.includes(value as Species)
@@ -203,7 +263,7 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
     return next;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) return;
 
@@ -211,14 +271,48 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    /* Payload conceptual (nombre, especie, raza, edad/ peso y foto); no se
-       envía a ninguna API todavía. */
+    setSaveError(null);
     setSaving(true);
-    saveTimer.current = setTimeout(() => {
-      saveTimer.current = null;
+
+    try {
+      const photoValue = photo ? await readFileAsDataUrl(photo) : existingPhoto;
+
+      /* Pequeña pausa para conservar el estado Loading del botón del kit. */
+      await new Promise<void>((resolve) => {
+        saveTimer.current = setTimeout(() => {
+          saveTimer.current = null;
+          resolve();
+        }, 600);
+      });
+
+      const payload = {
+        name: form.name.trim(),
+        species: form.species,
+        breed: form.breed,
+        age: Number(form.age),
+        ageUnit: "años" as const,
+        weight: Number(form.weight),
+        weightUnit: "kg" as const,
+        photo: photoValue,
+      };
+
+      if (pet) {
+        const updated = updatePet(pet.id, payload);
+        if (!updated) {
+          throw new Error("La mascota ya no existe.");
+        }
+      } else {
+        createPet(payload);
+      }
+
       resetForm();
       onClose();
-    }, 700);
+    } catch {
+      setSaveError(
+        "No pudimos guardar la mascota. Revisa el espacio disponible en tu navegador e inténtalo de nuevo.",
+      );
+      setSaving(false);
+    }
   };
 
   if (!open) return null;
@@ -232,10 +326,12 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
               id={titleId}
               className="text-form-title font-bold text-primary-500"
             >
-              Registrar Nueva Mascota
+              {isEditing ? "Editar Mascota" : "Registrar Nueva Mascota"}
             </h2>
             <p className="text-control-sm text-secondary">
-              Qué bueno tenerte de vuelta. Tu mascota te espera.
+              {isEditing
+                ? "Actualiza los datos de tu mascota."
+                : "Qué bueno tenerte de vuelta. Tu mascota te espera."}
             </p>
           </div>
 
@@ -277,7 +373,7 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
 
             <Select
               label="Raza"
-              options={BREEDS[form.species]}
+              options={breedOptions}
               value={form.breed}
               onChange={(value) =>
                 setForm((current) => ({ ...current, breed: value }))
@@ -386,6 +482,10 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
                   <p className="max-w-full truncate text-note text-primary-600">
                     Archivo seleccionado: {photo.name}
                   </p>
+                ) : existingPhoto ? (
+                  <p className="max-w-full truncate text-note text-primary-600">
+                    Fotografía actual cargada
+                  </p>
                 ) : null}
 
                 {photoError ? (
@@ -395,6 +495,12 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
                 ) : null}
               </div>
             </div>
+
+            {saveError ? (
+              <p role="alert" className="text-note text-accent">
+                {saveError}
+              </p>
+            ) : null}
           </div>
 
           <footer className="grid grid-cols-1 gap-4 border-t border-form-border p-6 md:grid-cols-2">
@@ -406,7 +512,7 @@ export default function AddPetModal({ open, onClose }: AddPetModalProps) {
             />
             <Button
               submit
-              label="Guardar"
+              label={isEditing ? "Guardar cambios" : "Guardar"}
               state={saving ? "loading" : "default"}
               className="w-full justify-center"
             />

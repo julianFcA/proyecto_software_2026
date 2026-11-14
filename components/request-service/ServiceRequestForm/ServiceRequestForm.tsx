@@ -5,6 +5,7 @@ import Badge, { type BadgeType } from "@/components/ui/Badge";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Check from "@/components/icons/check";
+import PawPrint from "@/components/icons/paw-print";
 import ShieldCheck from "@/components/icons/shield-check";
 import { describePet, type Pet } from "@/lib/pets";
 import {
@@ -34,7 +35,7 @@ export interface ServiceRequestFormProps {
   status: RequestFormStatus;
   values: ServiceRequestValues;
   errors: ServiceRequestErrors;
-  /** Nombres de mascota disponibles (`data/pets.json`). */
+  /** Nombres de mascota disponibles en la colección local. */
   petOptions: readonly string[];
   /** Etiquetas únicas de servicio (`data/services.json`). */
   serviceOptions: readonly string[];
@@ -123,18 +124,29 @@ export default function ServiceRequestForm({
             placeholder="Elige una mascota"
             error={errors.pet}
             required
+            disabled={petOptions.length === 0}
           />
 
           {selectedPet ? (
             <div className="flex items-center gap-3 rounded-card border border-border bg-surface-muted p-3">
-              <Image
-                src={selectedPet.image}
-                alt={selectedPet.imageAlt}
-                width={96}
-                height={96}
-                sizes="48px"
-                className="size-12 shrink-0 rounded-full object-cover"
-              />
+              {selectedPet.photo ? (
+                <Image
+                  src={selectedPet.photo}
+                  alt={`${selectedPet.name}, ${selectedPet.breed}`}
+                  width={96}
+                  height={96}
+                  sizes="48px"
+                  unoptimized={selectedPet.photo.startsWith("data:")}
+                  className="size-12 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="flex size-12 shrink-0 items-center justify-center rounded-full bg-chip text-primary-600"
+                >
+                  <PawPrint className="size-5" />
+                </span>
+              )}
               <div className="flex min-w-0 flex-col">
                 <p className="truncate text-control-sm font-bold text-body">
                   {selectedPet.name}

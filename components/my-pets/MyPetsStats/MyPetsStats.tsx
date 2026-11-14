@@ -15,15 +15,8 @@ interface PetStat {
   tone: "primary" | "accent";
 }
 
-/** Datos estáticos de referencia de esta fase (sin backend). */
-const PET_STATS: readonly PetStat[] = [
-  {
-    label: "Total de mascotas registradas",
-    value: "3",
-    description: "Toda tu familia, en un solo lugar",
-    icon: PawPrint,
-    tone: "primary",
-  },
+/** Datos de referencia de las solicitudes (fuera del alcance de esta fase). */
+const REQUEST_STATS: readonly PetStat[] = [
   {
     label: "Solicitudes activas",
     value: "2",
@@ -45,20 +38,37 @@ const TONE_CLASSES: Record<PetStat["tone"], string> = {
   accent: "bg-accent-warm text-accent-strong",
 };
 
+export interface MyPetsStatsProps {
+  /** Número real de mascotas persistidas. */
+  petCount: number;
+}
+
 /**
  * Resumen de la página Mis Mascotas: tres tarjetas horizontales con etiqueta,
  * valor, descripción y chip de icono a la derecha.
  *
- * Reutiliza el patrón de tarjeta del design system (blanca, borde
- * `#dce7e3`, radio 16, `--shadow-card`). En tablet se resuelve en dos
- * columnas y la tercera tarjeta ocupa la fila completa para conservar la
- * legibilidad; en desktop vuelven a tres columnas.
+ * Solo se renderiza cuando existen mascotas (`pets.length > 0`); el total se
+ * calcula desde la colección local. Reutiliza el patrón de tarjeta del design
+ * system (blanca, borde `#dce7e3`, radio 16, `--shadow-card`). En tablet se
+ * resuelve en dos columnas y la tercera tarjeta ocupa la fila completa para
+ * conservar la legibilidad; en desktop vuelven a tres columnas.
  */
-export default function MyPetsStats() {
+export default function MyPetsStats({ petCount }: MyPetsStatsProps) {
+  const stats: readonly PetStat[] = [
+    {
+      label: "Total de mascotas registradas",
+      value: String(petCount),
+      description: "Toda tu familia, en un solo lugar",
+      icon: PawPrint,
+      tone: "primary",
+    },
+    ...REQUEST_STATS,
+  ];
+
   return (
     <section aria-label="Resumen de tus mascotas">
       <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 xl:gap-5">
-        {PET_STATS.map(({ label, value, description, icon: Icon, tone }, index) => (
+        {stats.map(({ label, value, description, icon: Icon, tone }, index) => (
           <li
             key={label}
             className={cn(index === 2 && "md:col-span-2 xl:col-span-1")}

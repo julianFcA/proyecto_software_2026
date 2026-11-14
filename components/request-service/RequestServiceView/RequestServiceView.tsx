@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
+import RequestServiceEmpty from "@/components/request-service/RequestServiceEmpty/RequestServiceEmpty";
 import ServiceRequestForm from "@/components/request-service/ServiceRequestForm/ServiceRequestForm";
 import ServiceRequestSummary from "@/components/request-service/ServiceRequestSummary/ServiceRequestSummary";
 import RequestNextSteps from "@/components/request-service/RequestNextSteps/RequestNextSteps";
-import { pets } from "@/lib/pets";
 import { services, toISODate } from "@/lib/services";
+import { addServiceRequest } from "@/lib/storage/service-requests";
+import { usePets } from "@/lib/use-pets";
 import {
   formatRequestDateTime,
   type RequestFormStatus,
@@ -22,15 +24,16 @@ const SUBMIT_DELAY_MS = 900;
  * + "¿Qué pasa después?" (derecha) dentro de un único `<form>`, para que el
  * botón del resumen sea el `submit` y el resumen se actualice con cada cambio.
  *
- * Fuentes de datos: `data/pets.json` (vía `lib/pets.ts`) y
- * `data/services.json` (vía `lib/services.ts`). El servicio puede llegar por
- * `?service=<id>` desde `/services`; si no, se parte del primero del catálogo.
- * Reemplazar los JSON por una API no requiere tocar los componentes, que solo
- * reciben datos ya resueltos.
+ * Fuentes de datos: mascotas de la colección local (`localStorage` vía
+ * `usePets`) y catálogo de servicios del JSON existente (vía `lib/services.ts`).
+ * El servicio puede llegar por `?service=<id>` desde `/services`; si no, se
+ * parte del primero del catálogo. Si no hay mascotas registradas se muestra un
+ * estado que dirige a `/my-pets`, sin inventar datos.
  */
 export default function RequestServiceView() {
   const searchParams = useSearchParams();
   const requestedServiceId = searchParams.get("service");
+  const { pets, hydrated } = usePets();
 
   /* Etiqueta única por servicio: el `Select` trabaja con strings, así que los
      títulos repetidos se desambiguan con la ciudad (mismo dataset). */
@@ -61,7 +64,8 @@ export default function RequestServiceView() {
       services[0].title;
 
     return {
-      petName: pets[0]?.name ?? "",
+      /* Se resuelve después de hidratar la colección local. */
+      petName: "",
       serviceLabel: initialService,
       date: "",
       time: "",
@@ -72,7 +76,23 @@ export default function RequestServiceView() {
   const [status, setStatus] = useState<RequestFormStatus>("draft");
   const submitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const selectedPet = pets.find((pet) => pet.name === values.petName);
+  /* Mascota efectiva derivada: si la selección sigue existiendo se respeta; si
+     aún no hay selección o la mascota desapareció, se usa la primera. No se
+     guarda en estado para no inventar una selección durante la hidratación. */
+  const effectivePetName =
+    values.petName !== "" && pets.some((pet) => pet.name === values.petName)
+      ? values.petName
+      : pets[0]?.name ?? "";
+
+  const formValues: ServiceRequestValues = {
+    ...values,
+    petName: effectivePetName,
+  };
+
+  const selectedPet = pets.find((pet) => pet.name === effectivePetName);
+  const formErrors = selectedPet
+    ? { ...errors, pet: undefined }
+    : errors;
   const selectedOption = serviceOptions.find(
     (option) => option.label === values.serviceLabel
   );
@@ -106,7 +126,7 @@ export default function RequestServiceView() {
   const validate = (): ServiceRequestErrors => {
     const next: ServiceRequestErrors = {};
 
-    if (!pets.some((pet) => pet.name === values.petName)) {
+    if (!pets.some((pet) => pet.name === effectivePetName)) {
       next.pet = "Selecciona una mascota.";
     }
     if (!selectedOption) {
@@ -132,11 +152,28 @@ export default function RequestServiceView() {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    /* Envío simulado en cliente: no hay API, backend ni persistencia. */
+    /* Envío simulado en cliente y persistencia local de la solicitud. */
     setStatus("submitting");
     submitTimer.current = setTimeout(() => {
       submitTimer.current = null;
-      setStatus("submitted");
+
+      try {
+        if (selectedPet && selectedOption) {
+          addServiceRequest({
+            petId: selectedPet.id,
+            petName: selectedPet.name,
+            serviceId: selectedOption.id,
+            serviceTitle: selectedService.title,
+            providerName: selectedService.provider.name,
+            date: values.date,
+            time: values.time,
+            notes: values.notes,
+          });
+        }
+        setStatus("submitted");
+      } catch {
+        setStatus("error");
+      }
     }, SUBMIT_DELAY_MS);
   };
 
@@ -147,6 +184,10 @@ export default function RequestServiceView() {
     []
   );
 
+  if (hydrated && pets.length === 0) {
+    return <RequestServiceEmpty />;
+  }
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -156,8 +197,8 @@ export default function RequestServiceView() {
     >
       <ServiceRequestForm
         status={status}
-        values={values}
-        errors={errors}
+        values={formValues}
+        errors={formErrors}
         petOptions={pets.map((pet) => pet.name)}
         serviceOptions={serviceOptions.map((option) => option.label)}
         selectedPet={selectedPet}

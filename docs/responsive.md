@@ -113,7 +113,7 @@ Se renderiza dentro de `AppLayout`: Aside fijo de 256px desde `md`, Navbar super
 | Encabezado + CTA | Apilado; botón a ancho completo | Título izq. + botón der. | Igual que tablet |
 | Cards KPI | 1 columna | 2 columnas; la tercera ocupa la fila completa | 3 columnas |
 | Encabezado de la lista + "Ordenar por" | Apilados; el badge envuelve | Apilados (control en su propia línea) | Fila con el control a la derecha |
-| Área de mascotas | Estado vacío centrado; ilustración al ancho disponible | Estado vacío centrado | Estado vacío centrado |
+| Área de mascotas | Estado vacío centrado; ilustración al ancho disponible. Con mascotas: 1 columna de tarjetas | Estado vacío centrado. Con mascotas: 2 columnas | Estado vacío centrado. Con mascotas: 3 columnas |
 | Próxima solicitud + bienestar | Oculto en vacío; apilados si hay mascotas | Oculto en vacío; apilados si hay mascotas | Oculto en vacío; 2 columnas (`2fr / 1fr`) si hay mascotas |
 
 El modal "Registrar Nueva Mascota" (`AddPetModal`) usa el `Modal` del kit: panel de máximo 672px centrado con margen 16 y scroll vertical del overlay cuando el contenido excede el viewport (en 390×844 el formulario mide ~1145px). Debajo de `md` el formulario es de una columna (Edad y Peso apilados, dropzone en columna centrada y footer con los botones apilados); desde `md` Edad/Peso van a dos columnas iguales, la dropzone es horizontal (chip de cámara 72×72 + textos + botón) y el footer son dos columnas iguales. Sin overflow horizontal en 390/768/1440.
@@ -134,3 +134,16 @@ También dentro de `AppLayout` (Aside 200px hasta `lg`, 256px desde `lg`; oculto
 | Paginación | Resumen y controles apilados | Fila | Fila |
 
 Sin overflow horizontal en 390/768/1024/1280/1440/1920: la barra de categorías resuelve su ancho con scroll interno y el grid nunca excede la columna disponible.
+
+## 8. Página interna — Solicitar Servicio (`/services/request`)
+
+Dentro de `AppLayout`. El encabezado es siempre de una columna. El formulario y el resumen se apilan en mobile/tablet y pasan a dos columnas desde `xl` (`minmax(0,1fr)` + `400px`), con el resumen a la derecha y alineado al inicio.
+
+| Bloque | Mobile (<768) | Tablet (`md`, 768–1279) | Desktop (`xl`, ≥1280) |
+|---|---|---|---|
+| Encabezado | Antetítulo, H1 y descripción apilados | Igual | Igual |
+| Formulario + resumen | 1 columna (formulario, luego resumen) | 1 columna | 2 columnas: formulario + resumen 400px |
+| Campos fecha/hora | 2 columnas del kit | 2 columnas | 2 columnas |
+| Estado sin mascotas | Card centrada con ilustración, mensaje y CTA | Igual | Igual |
+
+Sin mascotas registradas en `localStorage`, la vista reemplaza el formulario por el estado vacío de `RequestServiceEmpty` (mismo patrón visual que My Pets) y no muestra el resumen. El CTA navega a `/my-pets`. Sin overflow horizontal en 390/768/1024/1280/1440/1920.

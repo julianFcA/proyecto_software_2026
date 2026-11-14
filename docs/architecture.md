@@ -50,6 +50,7 @@ analisis_dise-o_sistema_2026/
 │   │   ├── WeeklyTip/              # consejo de la semana
 │   │   └── DashboardSectionHeader/ # encabezado compartido de las tarjetas
 │   ├── my-pets/              # Bloques de contenido de Mis Mascotas (app autenticada)
+│   │   ├── MyPetsView/             # límite cliente: colección local, modal y visibilidad de bloques
 │   │   ├── MyPetsHeader/           # H1, descripción y CTA "Agregar Mascota"
 │   │   ├── MyPetsStats/            # 3 cards KPI (mascotas, solicitudes, próxima cita)
 │   │   ├── PetList/                # encabezado con contador y estado vacío
@@ -58,6 +59,13 @@ analisis_dise-o_sistema_2026/
 │   │   ├── UpcomingRequest/        # próxima solicitud con fecha y enlace
 │   │   ├── AddPetModal/            # modal "Registrar Nueva Mascota" (formulario + dropzone)
 │   │   └── PetWellbeingCard/       # consejo de bienestar
+│   ├── request-service/      # Bloques de Solicitar Servicio (`/services/request`)
+│   │   ├── RequestServiceView/     # formulario + resumen; mascota local y envío persistido
+│   │   ├── ServiceRequestForm/     # campos, selector de mascota y servicio
+│   │   ├── ServiceRequestSummary/  # resumen, precio y botón de envío
+│   │   ├── RequestServiceEmpty/    # estado sin mascotas + CTA a `/my-pets`
+│   │   ├── RequestServiceHeader/   # encabezado de la ruta
+│   │   └── RequestNextSteps/       # bloque "¿Qué pasa después?"
 │   ├── services/             # Bloques del catálogo de servicios (app autenticada)
 │   │   ├── ServicesHeader/         # eyebrow + H1 + descripción + bloque de confianza
 │   │   ├── ServiceCategories/      # tabs de categoría (filtran el catálogo)
@@ -89,6 +97,12 @@ analisis_dise-o_sistema_2026/
 │   └── services.json         # Dataset local del catálogo de servicios (única fuente de datos)
 ├── lib/
 │   ├── cn.ts                 # unión de clases Tailwind
+│   ├── pets.ts               # modelo único `Pet` + formateadores de edad/registro
+│   ├── use-pets.ts           # store externo de mascotas (`useSyncExternalStore`)
+│   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
+│   ├── storage/
+│   │   ├── pets.ts           # CRUD de mascotas en `localStorage`
+│   │   └── service-requests.ts # CRUD preparado de solicitudes en `localStorage`
 │   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
 ├── docs/                     # Documentación técnica (fuente canónica)
 │   ├── design-system.md
@@ -166,16 +180,39 @@ Los bloques son Server Components sin estado: los datos son estáticos de refere
 
 | Componente | Props | Comportamiento |
 |---|---|---|
-| `MyPetsHeader` | — | Client Component: `<h1>` "Mis Mascotas", descripción y CTA "Agregar Mascota", que abre `AddPetModal` (el estado de apertura vive aquí) |
-| `AddPetModal` | `open`, `onClose` | Formulario "Registrar Nueva Mascota" dentro del `Modal` del kit: nombre, especie, raza dependiente de la especie, edad, peso y dropzone de foto opcional. Valida en cliente, cierra con X/Cancelar/Escape (limpiando el formulario) y simula el guardado con el estado `loading` de `Button`; sin API ni persistencia |
-| `MyPetsStats` | — | Tres cards KPI estáticas (total, solicitudes activas, próxima cita) |
-| `PetList` | — | Encabezado con contador y `EmptyPetsState` (sin control de orden mientras no haya mascotas) |
-| `EmptyPetsState` | — | Client Component: estado vacío centrado con `dog_cat.svg` decorativo, título, descripción y CTA "Agregar mi primera mascota" (`Button` Default), que abre `AddPetModal` (el estado de apertura vive aquí) |
-| `PetCard` | `pet: Pet` | Foto (`next/image`) con `Badge` de tipo, estado de salud, raza/edad, registro y acciones Editar/Eliminar (visuales) |
-| `UpcomingRequest` | — | Próxima solicitud con fecha, estado y enlace "Ver solicitud" |
+| `MyPetsView` | — | Client Component: límite de composición de la página. Lee la colección con `usePets`, mantiene una única instancia de `AddPetModal` para crear/editar, conecta eliminar y decide qué bloques se muestran (`pets.length > 0`) |
+| `MyPetsHeader` | `onAddPet` | `<h1>` "Mis Mascotas", descripción y CTA "Agregar Mascota" que abre el modal compartido |
+| `AddPetModal` | `open`, `onClose`, `pet?` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie, raza dependiente de la especie, edad, peso y dropzone de foto opcional (JPG/PNG hasta 5 MB, guardada como data URL). Valida en cliente, cierra con X/Cancelar/Escape (limpiando el formulario) y persiste con `createPet`/`updatePet`; sin API ni backend |
+| `MyPetsStats` | `petCount` | Tres cards KPI: total de mascotas dinámico, solicitudes activas y próxima cita (datos de referencia). Solo se renderiza cuando hay mascotas |
+| `PetList` | `pets`, `onAddPet`, `onEditPet`, `onDeletePet` | Encabezado con contador real y `EmptyPetsState` o cuadrícula 1 / 2 / 3 columnas de `PetCard` |
+| `EmptyPetsState` | `onAddPet` | Estado vacío centrado con `dog_cat.svg` decorativo, título, descripción y CTA "Agregar mi primera mascota" que abre el modal compartido |
+| `PetCard` | `pet: Pet`, `onEdit?`, `onDelete?` | Foto (`next/image`, data URL sin optimizar) con `Badge` de especie, estado de salud, raza/edad, registro y acciones Editar/Eliminar conectadas a la colección local |
+| `UpcomingRequest` | — | Próxima solicitud con fecha, estado y enlace "Ver solicitud" (dato de referencia; pendiente de leer `serviceRequests`) |
 | `PetWellbeingCard` | — | Bloque destacado en `--color-chip` con consejo de bienestar |
 
-Salvo `MyPetsHeader`, `EmptyPetsState` y `AddPetModal` (Client Components por el estado de apertura del modal y del formulario), los bloques son Server Components sin estado: datos estáticos de referencia, sin CRUD, backend ni autenticación. Las fotos se sirven desde `public/images/pets/`. Mientras el escenario esté vacío (`PET_COUNT === 0`), la página oculta la próxima solicitud y el bloque de bienestar porque dependen de datos de mascotas.
+Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `AddPetModal` son Client Components: la interactividad y la colección viven en el navegador. La página sigue siendo un Server Component que solo compone `MyPetsView` y declara `metadata`. Los datos de mascotas provienen exclusivamente de `localStorage` (`petcare.pets.v1`) mediante `lib/storage/pets.ts`; la primera visita no inserta mascotas de ejemplo. Con la colección vacía se ocultan las KPI, la próxima solicitud y el bloque de bienestar, y se muestra el estado vacío.
+
+### Bloques de Solicitar Servicio (`/services/request`)
+
+| Componente | Props | Comportamiento |
+|---|---|---|
+| `RequestServiceHeader` | — | Antetítulo, `<h1>` y descripción de la ruta |
+| `RequestServiceView` | — | Client Component: lee `?service=` y la colección local de mascotas, deriva la mascota seleccionada, valida y persiste la solicitud con `addServiceRequest`; si no hay mascotas muestra `RequestServiceEmpty` |
+| `ServiceRequestForm` | `status`, `values`, `errors`, `petOptions`, `serviceOptions`, `selectedPet`, `selectedServiceDescription`, `onChange` | Campos de mascota, servicio, fecha, hora y notas; selector de mascota deshabilitado sin opciones; ficha de la mascota con foto o chip de pata |
+| `ServiceRequestSummary` | `status`, `pet?`, `service`, `dateTimeLabel` | Resumen, proveedor, precio y botón `submit` con estados loading/enviado |
+| `RequestServiceEmpty` | — | Estado sin mascotas con `dog_cat.svg` y `Button href="/my-pets"`; no inventa datos |
+| `RequestNextSteps` | — | Bloque informativo "¿Qué pasa después?" |
+
+La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario se envía en cliente con una pausa simulada y guarda la solicitud en `localStorage` (`petcare.serviceRequests.v1`, estado `pending`); el historial de `/requests` sigue siendo estático en esta fase.
+
+### Persistencia local (`lib/storage/`)
+
+| Módulo | Clave | Operaciones |
+|---|---|---|
+| `lib/storage/pets.ts` | `petcare.pets.v1` | `getPets`, `savePets`, `createPet`, `updatePet`, `deletePet`; valida la forma de cada registro, genera `id` con `crypto.randomUUID()` y emite `petcare:pets-changed` |
+| `lib/storage/service-requests.ts` | `petcare.serviceRequests.v1` | `getServiceRequests`, `saveServiceRequests`, `addServiceRequest`, `updateServiceRequestStatus`, `deleteServiceRequest`; emite `petcare:service-requests-changed` |
+
+`lib/use-pets.ts` expone `usePets()` sobre `useSyncExternalStore`: el servidor devuelve la colección vacía, el cliente lee `localStorage` al suscribirse y las vistas se actualizan con el evento interno o con `storage` entre pestañas. `hydrated` distingue "aún no se leyó" de "no hay mascotas". Ninguna operación accede a `localStorage` durante el render del servidor.
 
 ### Bloques de Servicios (`/services`)
 
@@ -219,13 +256,13 @@ Salvo `MyPetsHeader`, `EmptyPetsState` y `AddPetModal` (Client Components por el
 
 La ruta conserva el nombre de segmento `[id]` de `/providers/[id]` y muestra la página 404 si el `id` no coincide con el `slug` del dataset. Se llega a ella desde la card "Ven a conocernos" (`ProviderLocation`) del detalle del proveedor.
 
-**Fuente de datos**: `data/services.json` (48 registros) vía `lib/services.ts`, que expone los tipos (`Service`, `ServiceFilterState`), las constantes de facetas (`SERVICE_CATEGORIES`, `SERVICE_LOCATIONS`, `SERVICE_PRICE_BOUNDS`, `SERVICE_PAGE_SIZE`…), `filterServices` (búsqueda + filtros combinados), `sortServices` y los formateadores de precio/distancia. No hay fetch, backend ni persistencia.
+**Fuente de datos**: `data/services.json` (48 registros) vía `lib/services.ts`, que expone los tipos (`Service`, `ServiceFilterState`), las constantes de facetas (`SERVICE_CATEGORIES`, `SERVICE_LOCATIONS`, `SERVICE_PRICE_BOUNDS`, `SERVICE_PAGE_SIZE`…), `filterServices` (búsqueda + filtros combinados), `sortServices` y los formateadores de precio/distancia. El catálogo no usa fetch, backend ni persistencia.
 
 **Flujo de datos**: `JSON → búsqueda/categoría → filtros del sidebar → ordenamiento → paginación → ServiceCard`. La búsqueda del Navbar (`AppSearchForm`) navega a `/services?q=<término>`; al cambiar cualquier filtro, búsqueda u orden la página vuelve a 1 (se deriva de la clave de la combinación activa, sin efectos).
 
 ## 4. Interactividad requerida (frontend, sin backend)
 
-Alcance aprobado: **comportamiento en cliente, sin backend, autenticación ni persistencia**.
+Alcance aprobado: **comportamiento en cliente, sin backend, autenticación ni APIs**. La única persistencia permitida es `localStorage` (mascotas y solicitudes), centralizada en `lib/storage/`.
 
 | Elemento | Interacción |
 |---|---|
@@ -233,6 +270,8 @@ Alcance aprobado: **comportamiento en cliente, sin backend, autenticación ni pe
 | QuickSearch | Selección única de Tag; 3 campos editables (servicio, ubicación, fecha); validación al "Buscar" |
 | Categories cards | Hover clicable; click selecciona el Tag equivalente en QuickSearch |
 | Services favoritos | Toggle corazón (estado normal ↔ guardado) |
+| Mis Mascotas | Crear, editar y eliminar mascotas contra `localStorage`; validación en cliente; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
+| Solicitar Servicio | Mascota y servicio desde la colección local y el JSON; validación de fecha/hora; envío simulado que persiste la solicitud en `localStorage`; estado sin mascotas con CTA |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
 | Footer / enlaces | Hover; hrefs placeholder |
 
@@ -241,7 +280,8 @@ Estado compartido entre secciones (p. ej. categoría seleccionada desde Categori
 ## 5. Datos y contenido
 
 - El copy de las secciones vive **dentro de cada componente de sección** (landing page estática de una sola página). Si un listado se repite o crece (categorías, servicios, testimonios), extraer a un array local tipado dentro del archivo de la sección (p. ej. `const SERVICES: Service[] = [...]`).
-- No crear capa de datos ni fetch: todo el contenido es estático del diseño.
+- No crear capa de datos ni fetch: el catálogo de servicios es estático (`data/services.json`).
+- Las mascotas y solicitudes son datos del usuario y viven en `localStorage` a través de `lib/storage/`; `lib/pets.ts` es el único modelo `Pet` y `lib/use-pets.ts` la única fuente reactiva para las vistas cliente. `data/pets.json` queda como semilla histórica sin uso.
 
 ## 6. Restricciones
 
