@@ -11,7 +11,10 @@ import type { NewPet, PetUpdate } from "@/lib/repositories/pets";
 /** Resultado de una validación: el dato listo para el repository o el mensaje para el cliente. */
 export type ValidationResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
-/** Campos que acepta `POST /api/pets`. */
+/**
+ * Campos que acepta `POST /api/pets`. El propietario no está: lo determina la
+ * sesión en el Route Handler (`requireUser()`), nunca el cliente.
+ */
 const CREATE_FIELDS = [
   "name",
   "species",
@@ -20,7 +23,6 @@ const CREATE_FIELDS = [
   "gender",
   "weight",
   "photoUrl",
-  "ownerId",
 ] as const;
 
 /** Campos actualizables por `PATCH /api/pets/[id]` (los mismos de `PetUpdate`). */
@@ -34,8 +36,18 @@ const UPDATE_FIELDS = [
   "photoUrl",
 ] as const;
 
-/** Campos que administra la persistencia: nunca se aceptan desde el cliente. */
-const MANAGED_FIELDS = ["_id", "active", "deletedAt", "createdAt", "updatedAt"] as const;
+/**
+ * Campos que administra el servidor: nunca se aceptan desde el cliente.
+ * `ownerId` lo aporta la sesión y el resto la capa de persistencia.
+ */
+const MANAGED_FIELDS = [
+  "_id",
+  "ownerId",
+  "active",
+  "deletedAt",
+  "createdAt",
+  "updatedAt",
+] as const;
 
 const MANAGED_FIELDS_LABEL = MANAGED_FIELDS.map((field) => `"${field}"`).join(", ");
 
@@ -132,16 +144,6 @@ function readBirthDate(value: unknown): ValidationResult<Date> {
   return { ok: true, data: birthDate };
 }
 
-function readOwnerId(value: unknown): ValidationResult<ObjectId> {
-  const ownerId = typeof value === "string" ? parseObjectId(value) : null;
-
-  if (!ownerId) {
-    return fail('El campo "ownerId" es obligatorio y debe ser un ObjectId válido.');
-  }
-
-  return { ok: true, data: ownerId };
-}
-
 /** Rechazar campos administrados por la persistencia y campos desconocidos. */
 function checkFields(
   body: Record<string, unknown>,
@@ -203,10 +205,14 @@ function readOptionalFields(
   return { ok: true, data: fields };
 }
 
-/** Validar el cuerpo de `POST /api/pets` y devolver los datos de `NewPet`. */
+/**
+ * Validar el cuerpo de `POST /api/pets` y devolver los campos propios de la
+ * mascota. `ownerId` no forma parte del resultado: lo añade el Route Handler
+ * con el usuario autenticado.
+ */
 export function parseNewPet(
   body: Record<string, unknown>
-): ValidationResult<NewPet> {
+): ValidationResult<Omit<NewPet, "ownerId">> {
   const fieldsError = checkFields(body, CREATE_FIELDS);
   if (fieldsError) return fail(fieldsError);
 
@@ -216,16 +222,12 @@ export function parseNewPet(
   const species = readSpecies(body.species);
   if (!species.ok) return species;
 
-  const ownerId = readOwnerId(body.ownerId);
-  if (!ownerId.ok) return ownerId;
-
   const optional = readOptionalFields(body);
   if (!optional.ok) return optional;
 
   return {
     ok: true,
     data: {
-      ownerId: ownerId.data,
       name: name.data,
       species: species.data,
       ...optional.data,
@@ -237,12 +239,6 @@ export function parseNewPet(
 export function parsePetUpdate(
   body: Record<string, unknown>
 ): ValidationResult<PetUpdate> {
-  if ("ownerId" in body) {
-    return fail(
-      'El campo "ownerId" no se puede modificar: la mascota no cambia de propietario.'
-    );
-  }
-
   const fieldsError = checkFields(body, UPDATE_FIELDS);
   if (fieldsError) return fail(fieldsError);
 

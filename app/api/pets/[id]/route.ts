@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { deletePet, findPetById, updatePet } from "@/lib/repositories/pets";
+import {
+  deletePetForOwner,
+  findPetByIdForOwner,
+  updatePetForOwner,
+} from "@/lib/repositories/pets";
 
+import { requirePetOwner } from "../session";
 import { parseObjectId, parsePetUpdate, readJsonBody } from "../validation";
 
 type PetRouteContext = { params: Promise<{ id: string }> };
@@ -19,6 +24,10 @@ function invalidIdResponse() {
   );
 }
 
+/**
+ * Misma respuesta para una mascota inexistente, eliminada o de otro usuario:
+ * no se revela si el `_id` pertenece a otra cuenta.
+ */
 function notFoundResponse() {
   return NextResponse.json({ error: "La mascota no existe." }, { status: 404 });
 }
@@ -32,13 +41,23 @@ function serverErrorResponse(operation: string, error: unknown) {
   );
 }
 
+/**
+ * `GET /api/pets/[id]`
+ *
+ * Busca por `_id`, `ownerId` (sesión) y `active: true`. La consulta la resuelve
+ * el repository, no el Route Handler.
+ */
 export async function GET(_request: Request, context: PetRouteContext) {
+  const auth = await requirePetOwner();
+
+  if (auth.response) return auth.response;
+
   const petId = await readPetId(context);
 
   if (!petId) return invalidIdResponse();
 
   try {
-    const pet = await findPetById(petId);
+    const pet = await findPetByIdForOwner(auth.ownerId, petId);
 
     if (!pet) return notFoundResponse();
 
@@ -48,7 +67,19 @@ export async function GET(_request: Request, context: PetRouteContext) {
   }
 }
 
+/**
+ * `PATCH /api/pets/[id]`
+ *
+ * Actualiza solo campos propios de una mascota activa del usuario autenticado.
+ * El body no puede cambiar `_id`, `ownerId`, `active`, `deletedAt`, `createdAt`
+ * ni `updatedAt`: la validación los rechaza y el tipo `PetUpdate` no los
+ * incluye.
+ */
 export async function PATCH(request: Request, context: PetRouteContext) {
+  const auth = await requirePetOwner();
+
+  if (auth.response) return auth.response;
+
   const petId = await readPetId(context);
 
   if (!petId) return invalidIdResponse();
@@ -66,7 +97,7 @@ export async function PATCH(request: Request, context: PetRouteContext) {
   }
 
   try {
-    const pet = await updatePet(petId, parsed.data);
+    const pet = await updatePetForOwner(auth.ownerId, petId, parsed.data);
 
     if (!pet) return notFoundResponse();
 
@@ -76,13 +107,24 @@ export async function PATCH(request: Request, context: PetRouteContext) {
   }
 }
 
+/**
+ * `DELETE /api/pets/[id]`
+ *
+ * Mantiene el soft delete: el documento no se borra, solo pasa a
+ * `active: false` con `deletedAt` y `updatedAt` en la misma fecha. El filtro
+ * `ownerId` impide desactivar mascotas de otras cuentas.
+ */
 export async function DELETE(_request: Request, context: PetRouteContext) {
+  const auth = await requirePetOwner();
+
+  if (auth.response) return auth.response;
+
   const petId = await readPetId(context);
 
   if (!petId) return invalidIdResponse();
 
   try {
-    const deleted = await deletePet(petId);
+    const deleted = await deletePetForOwner(auth.ownerId, petId);
 
     if (!deleted) return notFoundResponse();
 
