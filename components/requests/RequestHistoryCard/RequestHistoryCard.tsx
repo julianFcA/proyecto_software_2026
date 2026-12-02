@@ -10,28 +10,35 @@ import RequestPagination from "@/components/requests/RequestPagination/RequestPa
 import {
   filterRequests,
   INITIAL_REQUEST_FILTERS,
-  requests,
   type DateFilter,
   type RequestFilterState,
+  type RequestHistoryRow,
   type StatusFilter,
-} from "@/components/requests/data";
+} from "@/lib/request-history";
+
+export interface RequestHistoryCardProps {
+  /** Solicitudes reales ya resueltas por `RequestsView`. */
+  requests: readonly RequestHistoryRow[];
+}
 
 /**
  * Tarjeta principal del historial: título + indicador informativo, acción de
  * exportación (visual, sin exportación real), filtros, tabla y paginación.
  *
  * Client Component: concentra el estado de búsqueda/estado/fecha y aplica el
- * filtrado en cliente sobre el historial. La tabla y la paginación reciben
- * solo el resultado ya filtrado.
+ * filtrado en cliente sobre las solicitudes reales. La tabla y la paginación
+ * reciben solo el resultado ya filtrado.
  */
-export default function RequestHistoryCard() {
+export default function RequestHistoryCard({
+  requests,
+}: RequestHistoryCardProps) {
   const [filters, setFilters] = useState<RequestFilterState>(
     INITIAL_REQUEST_FILTERS
   );
 
   const filteredRequests = useMemo(
     () => filterRequests(requests, filters),
-    [filters]
+    [requests, filters]
   );
 
   const updateFilters = (patch: Partial<RequestFilterState>) => {
@@ -70,7 +77,10 @@ export default function RequestHistoryCard() {
         onStatusChange={(status: StatusFilter) => updateFilters({ status })}
         onDateChange={(date: DateFilter) => updateFilters({ date })}
       />
-      <RequestHistoryTable requests={filteredRequests} />
+      <RequestHistoryTable
+        requests={filteredRequests}
+        hasAnyRequests={requests.length > 0}
+      />
       <RequestPagination total={filteredRequests.length} />
     </section>
   );

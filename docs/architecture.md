@@ -70,10 +70,12 @@ analisis_dise-o_sistema_2026/
 │   │   └── RequestNextSteps/       # bloque "¿Qué pasa después?"
 │   ├── requests/             # Bloques del historial de solicitudes (`/requests`)
 │   │   ├── RequestHistoryHeader/   # H1 y descripción
-│   │   ├── RequestStats/           # 3 KPI del historial
+│   │   ├── RequestsView/           # carga real, relaciones, KPIs y estados
+│   │   ├── RequestStats/           # 3 KPI calculados con solicitudes reales
 │   │   ├── RequestHistoryCard/     # estado y filtrado en cliente
 │   │   ├── RequestFilters/         # búsqueda + estado + fecha (controlados)
-│   │   ├── RequestHistoryTable/    # tabla + estado sin resultados
+│   │   ├── RequestHistoryTable/    # tabla + estados vacíos
+│   │   ├── RequestStatus/          # badge del estado real del modelo
 │   │   └── RequestPagination/      # resumen y controles
 │   ├── services/             # Bloques del catálogo de servicios (app autenticada)
 │   │   ├── ServicesHeader/         # eyebrow + H1 + descripción + bloque de confianza
@@ -112,7 +114,8 @@ analisis_dise-o_sistema_2026/
 │   ├── cloudinary.ts         # Configuración server-only de Cloudinary (`CLOUDINARY_URL`) y firma de uploads
 │   ├── pet-image-upload.ts   # Cliente de upload de fotos de mascota (validación + firma + Cloudinary)
 │   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
-│   ├── service-requests-api.ts # cliente de catálogo de solicitud y `POST /api/service-requests`
+│   ├── request-history.ts    # fila, estados y filtros del historial de solicitudes
+│   ├── service-requests-api.ts # cliente de catálogo, listado y creación de solicitudes
 │   ├── storage/
 │   │   └── service-requests.ts # CRUD heredado de solicitudes en `localStorage` (sin uso en creación)
 │   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
@@ -158,7 +161,7 @@ analisis_dise-o_sistema_2026/
 | `Tag` | `selected`, `children`, `onClick?` | Botón toggleable, selección única dentro del grupo (gestionada por la sección) |
 | `Avatar` | `size`, `initials?`, `pawIcon?` | `initials` y `pawIcon` mutuamente excluyentes (regla oficial del kit) |
 | `Input` | `label`, `placeholder?`, `value?`, `error?`, `onChange?`, `textarea?` | Label + control + mensaje de error (estado `Error` del kit) |
-| `Select` | `label`, `options: string[]`, `value?`, `onChange?` | Dropdown nativo o custom con estados Closed/Open/Focused del kit |
+| `Select` | `label`, `options: readonly (string \| { value: string; label: string })[]`, `value?`, `onChange?` | Dropdown custom con estados Closed/Open/Focused del kit; `string[]` sigue usando el texto como valor |
 | `Checkbox` | `checked`, `onChange`, `children` | Casilla 17×17 + etiqueta |
 | `SectionHeading` | `eyebrow`, `title`, `description?`, `align?: "left"|"center"` | Patrones tipográficos del design-system |
 | `NavigationItem` | `label`, `href`, `active?`, `icon?`, `trailing?`, `tone?: "surface"|"on-primary"`, `className?`, `onClick?` | Link (`next/link`). `active` = estado de navegación actual (Bold + indicador); `Hovered`/`Focused` se resuelven con `:hover` / `:focus-visible`. `tone` elige la superficie: navbar claro (`surface`) o Aside oscuro (`on-primary`, fila con icono y barra vertical) |
@@ -215,7 +218,7 @@ Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `Add
 | `RequestServiceEmpty` | — | Estado sin mascotas con `dog_cat.svg` y `Button href="/my-pets"`; no inventa datos |
 | `RequestNextSteps` | — | Bloque informativo "¿Qué pasa después?" |
 
-La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor. `?service=` se aplica únicamente cuando es un ObjectId presente en el catálogo cargado. El historial de `/requests` sigue siendo estático en esta fase.
+La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor. `?service=` se aplica únicamente cuando es un ObjectId presente en el catálogo cargado. El historial de `/requests` consume `GET /api/service-requests` y resuelve sus referencias con los mismos catálogos y `usePets()`.
 
 ### Persistencia local (`lib/storage/`)
 
@@ -230,13 +233,14 @@ Las mascotas ya no se guardan en `localStorage`: `lib/pets-api.ts` consume `/api
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `RequestHistoryHeader` | — | `<h1>` y descripción de la ruta |
-| `RequestStats` | — | Tres KPI de referencia (totales, pendientes y aprobadas) |
-| `RequestHistoryCard` | — | Client Component: mantiene búsqueda/estado/fecha, filtra con `filterRequests` y pasa el resultado a la tabla y la paginación |
-| `RequestFilters` | `filters`, `onSearchChange`, `onStatusChange`, `onDateChange` | Fila controlada de búsqueda + `Select` de estado + `Select` de fecha |
-| `RequestHistoryTable` | `requests` | Tabla con scroll horizontal interno; muestra "No se encontraron solicitudes…" cuando el filtro no devuelve filas |
+| `RequestsView` | — | Client Component: carga `GET /api/service-requests`, `GET /api/services`, `GET /api/providers?serviceId=` por cada servicio referenciado y `usePets()`; resuelve `petId`/`serviceId`/`providerId` a nombres, ordena por fecha, calcula los KPIs y muestra carga o error con reintento |
+| `RequestStats` | `total`, `pending`, `confirmed` | Tres KPI calculados exclusivamente con las solicitudes reales cargadas |
+| `RequestHistoryCard` | `requests` | Client Component: mantiene búsqueda/estado/fecha, filtra con `filterRequests` y pasa el resultado a la tabla y la paginación |
+| `RequestFilters` | `filters`, `onSearchChange`, `onStatusChange`, `onDateChange` | Fila controlada de búsqueda + `Select` de estado + `Select` de fecha; los estados usan los valores reales del modelo |
+| `RequestHistoryTable` | `requests`, `hasAnyRequests` | Tabla con scroll horizontal interno; distingue el vacío real (CTA a `/services/request`) del vacío por filtros |
 | `RequestPagination` | `total` | Resumen dinámico (`Mostrando 1–N de N` o `Sin solicitudes para mostrar`) y controles preparados para paginación real |
 
-`components/requests/data.ts` contiene el historial de referencia, las opciones de filtro y `filterRequests`: búsqueda insensible a mayúsculas por servicio, mascota, proveedor o id; estado por valor semántico; y fecha por mes natural (actual o anterior) usando `isoDate`. El filtrado es 100 % cliente y no altera los datos de referencia.
+`lib/request-history.ts` define `RequestHistoryRow`, las etiquetas de los estados reales (`pending`, `confirmed`, `completed`, `cancelled`), las opciones de filtro y `filterRequests`: búsqueda insensible a mayúsculas por servicio, mascota, proveedor o id; estado por valor del modelo; y fecha por mes natural (actual o anterior) usando `isoDate`. El filtrado es 100 % cliente y no altera las solicitudes. Las relaciones ausentes del catálogo activo muestran un texto de respaldo ("Servicio no disponible", etc.) en lugar de inventar datos. `components/requests/data.ts` queda como dataset de referencia heredado, sin consumidores en la pantalla.
 
 ### Bloques de Servicios (`/services`)
 
@@ -286,7 +290,7 @@ La ruta conserva el nombre de segmento `[id]` de `/providers/[id]` y muestra la 
 
 ## 4. Interactividad requerida (frontend, sin backend)
 
-Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de interacciones del catálogo público sigue resuelto en cliente; la creación de solicitudes usa `POST /api/service-requests` y ya no persiste en `localStorage`.
+Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de interacciones del catálogo público sigue resuelto en cliente; la creación de solicitudes usa `POST /api/service-requests`, el historial de `/requests` se alimenta de `GET /api/service-requests` y ninguno persiste en `localStorage`.
 
 | Elemento | Interacción |
 |---|---|
@@ -297,7 +301,7 @@ Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de inte
 | Mis Mascotas | Crear, editar y eliminar mascotas contra `/api/pets`; validación en cliente; carga y errores con estado propio; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
 | Dashboard | Saludo con el nombre de la sesión, conteo de mascotas y lista de mascotas desde `/api/pets`; estados de carga, error con reintento y vacío |
 | Solicitar Servicio | Mascotas, servicios y proveedores desde sus APIs reales; selección por IDs; validación de fecha/hora; `POST /api/service-requests` con estados de carga, error y éxito; estado sin mascotas con CTA |
-| Historial de solicitudes | Búsqueda y filtros de estado/fecha aplicados en cliente sobre el historial; estado sin resultados y resumen de paginación dinámico |
+| Historial de solicitudes | Solicitudes reales de `GET /api/service-requests`; carga, error con reintento y vacío; búsqueda y filtros de estado/fecha en cliente; resumen de paginación dinámico |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
 | Footer / enlaces | Hover; hrefs placeholder |
 

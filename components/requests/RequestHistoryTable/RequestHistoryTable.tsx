@@ -1,6 +1,7 @@
+import Button from "@/components/ui/Button";
 import ChevronRight from "@/components/icons/chevron-right";
 import RequestStatus from "@/components/requests/RequestStatus/RequestStatus";
-import type { PetServiceRequest } from "@/components/requests/data";
+import type { RequestHistoryRow } from "@/lib/request-history";
 
 const COLUMNS = [
   { key: "service", label: "Servicio" },
@@ -13,16 +14,22 @@ const COLUMNS = [
 
 export interface RequestHistoryTableProps {
   /** Solicitudes ya filtradas por la tarjeta contenedora. */
-  requests: readonly PetServiceRequest[];
+  requests: readonly RequestHistoryRow[];
+  /** `false` cuando el usuario no tiene ninguna solicitud real. */
+  hasAnyRequests: boolean;
 }
 
 /**
  * Tabla del historial de solicitudes. En Tablet/Mobile la tabla conserva su
  * composición y se desplaza horizontalmente **dentro** de su contenedor, para
  * no generar overflow en la página (docs/responsive.md).
+ *
+ * Diferencia el estado vacío real (la cuenta no tiene solicitudes) del vacío
+ * por filtros, sin inventar filas ni datos de referencia.
  */
 export default function RequestHistoryTable({
   requests,
+  hasAnyRequests,
 }: RequestHistoryTableProps) {
   return (
     /* `relative`: contiene los elementos visualmente ocultos (`sr-only`) de la
@@ -56,9 +63,29 @@ export default function RequestHistoryTable({
             <tr>
               <td
                 colSpan={COLUMNS.length + 1}
-                className="px-4 py-10 text-center text-control-sm text-secondary"
+                className="px-4 py-10 text-center"
               >
-                No se encontraron solicitudes con los filtros seleccionados.
+                {hasAnyRequests ? (
+                  <p className="text-control-sm text-secondary">
+                    No se encontraron solicitudes con los filtros
+                    seleccionados.
+                  </p>
+                ) : (
+                  <div className="flex flex-col items-center gap-3">
+                    <p className="text-control-sm font-bold text-ink">
+                      Aún no tienes solicitudes de servicio
+                    </p>
+                    <p className="text-note text-secondary">
+                      Cuando solicites un servicio, aparecerá aquí con su
+                      estado.
+                    </p>
+                    <Button
+                      type="secondary"
+                      label="Solicitar un servicio"
+                      href="/services/request"
+                    />
+                  </div>
+                )}
               </td>
             </tr>
           ) : (
@@ -73,7 +100,7 @@ export default function RequestHistoryTable({
 }
 
 interface RequestRowProps {
-  request: PetServiceRequest;
+  request: RequestHistoryRow;
 }
 
 function RequestRow({ request }: RequestRowProps) {

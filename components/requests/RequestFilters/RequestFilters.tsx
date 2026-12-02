@@ -10,7 +10,7 @@ import {
   type DateFilter,
   type RequestFilterState,
   type StatusFilter,
-} from "@/components/requests/data";
+} from "@/lib/request-history";
 
 export interface RequestFiltersProps {
   filters: RequestFilterState;
@@ -23,7 +23,9 @@ export interface RequestFiltersProps {
  * Fila de filtros del historial: búsqueda + estado + fecha.
  *
  * Componente controlado: el estado y el filtrado real viven en
- * `RequestHistoryCard`, que delega aquí solo la captura de cambios.
+ * `RequestHistoryCard`, que delega aquí solo la captura de cambios. Las
+ * opciones de estado usan los valores reales del modelo (`pending`,
+ * `confirmed`, `completed`, `cancelled`).
  */
 export default function RequestFilters({
   filters,

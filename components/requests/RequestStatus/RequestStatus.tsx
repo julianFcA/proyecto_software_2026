@@ -1,21 +1,25 @@
 import Badge, { type BadgeType } from "@/components/ui/Badge";
-import type { RequestStatusValue } from "@/components/requests/data";
+import {
+  REQUEST_STATUS_LABELS,
+  type RequestStatusValue,
+} from "@/lib/request-history";
 
 interface RequestStatusConfig {
-  label: string;
   type: BadgeType;
 }
 
 /**
- * Correspondencia estado → variante existente del Badge (§5.7):
- * - `pending`  → `pending`
- * - `approved` → `success`
- * - `canceled` → `canceled`
+ * Correspondencia estado real del modelo → variante existente del Badge (§5.7):
+ * - `pending`   → `pending`
+ * - `confirmed` → `success`
+ * - `completed` → `review`
+ * - `cancelled` → `canceled`
  */
 const STATUS_CONFIG: Record<RequestStatusValue, RequestStatusConfig> = {
-  pending: { label: "Pendiente", type: "pending" },
-  approved: { label: "Aprobada", type: "success" },
-  canceled: { label: "Cancelada", type: "canceled" },
+  pending: { type: "pending" },
+  confirmed: { type: "success" },
+  completed: { type: "review" },
+  cancelled: { type: "canceled" },
 };
 
 export interface RequestStatusProps {
@@ -24,14 +28,15 @@ export interface RequestStatusProps {
 
 /**
  * Estado de una solicitud: delega el color, la forma y el indicador en el
- * Badge del UI Kit (sin duplicar su lógica visual).
+ * Badge del UI Kit (sin duplicar su lógica visual) y la etiqueta en
+ * `REQUEST_STATUS_LABELS`.
  */
 export default function RequestStatus({ status }: RequestStatusProps) {
-  const { label, type } = STATUS_CONFIG[status];
+  const { type } = STATUS_CONFIG[status];
 
   return (
     <Badge type={type} showIndicator>
-      {label}
+      {REQUEST_STATUS_LABELS[status]}
     </Badge>
   );
 }
