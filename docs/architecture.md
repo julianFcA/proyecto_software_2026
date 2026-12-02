@@ -68,15 +68,20 @@ analisis_dise-o_sistema_2026/
 │   │   ├── RequestServiceEmpty/    # estado sin mascotas + CTA a `/my-pets`
 │   │   ├── RequestServiceHeader/   # encabezado de la ruta
 │   │   └── RequestNextSteps/       # bloque "¿Qué pasa después?"
-│   ├── requests/             # Bloques del historial de solicitudes (`/requests`)
+│   ├── requests/             # Bloques del historial (`/requests`) y del detalle (`/requests/[id]`)
 │   │   ├── RequestHistoryHeader/   # H1 y descripción
 │   │   ├── RequestsView/           # carga real, relaciones, KPIs y estados
 │   │   ├── RequestStats/           # 3 KPI calculados con solicitudes reales
 │   │   ├── RequestHistoryCard/     # estado y filtrado en cliente
 │   │   ├── RequestFilters/         # búsqueda + estado + fecha (controlados)
-│   │   ├── RequestHistoryTable/    # tabla + estados vacíos
+│   │   ├── RequestHistoryTable/    # tabla + estados vacíos; chevron enlaza al detalle
 │   │   ├── RequestStatus/          # badge del estado real del modelo
-│   │   └── RequestPagination/      # resumen y controles
+│   │   ├── RequestPagination/       # resumen y controles
+│   │   ├── RequestDetailBack/      # enlace de vuelta al historial
+│   │   ├── RequestDetailView/      # carga del detalle, relaciones y estados
+│   │   ├── RequestDetailSummary/   # franja primary + ficha de la solicitud
+│   │   ├── RequestDetailNotes/     # notas con estado vacío explícito
+│   │   └── RequestDetailRecord/    # identificador y fechas del servidor
 │   ├── services/             # Bloques del catálogo de servicios (app autenticada)
 │   │   ├── ServicesHeader/         # eyebrow + H1 + descripción + bloque de confianza
 │   │   ├── ServiceCategories/      # tabs de categoría (filtran el catálogo)
@@ -115,7 +120,7 @@ analisis_dise-o_sistema_2026/
 │   ├── pet-image-upload.ts   # Cliente de upload de fotos de mascota (validación + firma + Cloudinary)
 │   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
 │   ├── request-history.ts    # fila, estados y filtros del historial de solicitudes
-│   ├── service-requests-api.ts # cliente de catálogo, listado y creación de solicitudes
+│   ├── service-requests-api.ts # cliente de catálogo, listado, detalle y creación de solicitudes
 │   ├── storage/
 │   │   └── service-requests.ts # CRUD heredado de solicitudes en `localStorage` (sin uso en creación)
 │   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
@@ -218,7 +223,7 @@ Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `Add
 | `RequestServiceEmpty` | — | Estado sin mascotas con `dog_cat.svg` y `Button href="/my-pets"`; no inventa datos |
 | `RequestNextSteps` | — | Bloque informativo "¿Qué pasa después?" |
 
-La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor. `?service=` se aplica únicamente cuando es un ObjectId presente en el catálogo cargado. El historial de `/requests` consume `GET /api/service-requests` y resuelve sus referencias con los mismos catálogos y `usePets()`.
+La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor. `?service=` se aplica únicamente cuando es un ObjectId presente en el catálogo cargado. El historial de `/requests` consume `GET /api/service-requests` y resuelve sus referencias con los mismos catálogos y `usePets()`; el detalle `/requests/[id]` consume `GET /api/service-requests/[id]` y reutiliza las mismas fuentes.
 
 ### Persistencia local (`lib/storage/`)
 
@@ -237,10 +242,24 @@ Las mascotas ya no se guardan en `localStorage`: `lib/pets-api.ts` consume `/api
 | `RequestStats` | `total`, `pending`, `confirmed` | Tres KPI calculados exclusivamente con las solicitudes reales cargadas |
 | `RequestHistoryCard` | `requests` | Client Component: mantiene búsqueda/estado/fecha, filtra con `filterRequests` y pasa el resultado a la tabla y la paginación |
 | `RequestFilters` | `filters`, `onSearchChange`, `onStatusChange`, `onDateChange` | Fila controlada de búsqueda + `Select` de estado + `Select` de fecha; los estados usan los valores reales del modelo |
-| `RequestHistoryTable` | `requests`, `hasAnyRequests` | Tabla con scroll horizontal interno; distingue el vacío real (CTA a `/services/request`) del vacío por filtros |
+| `RequestHistoryTable` | `requests`, `hasAnyRequests` | Tabla con scroll horizontal interno; distingue el vacío real (CTA a `/services/request`) del vacío por filtros; el chevron de cada fila enlaza a `/requests/[id]` con el `id` real |
 | `RequestPagination` | `total` | Resumen dinámico (`Mostrando 1–N de N` o `Sin solicitudes para mostrar`) y controles preparados para paginación real |
 
 `lib/request-history.ts` define `RequestHistoryRow`, las etiquetas de los estados reales (`pending`, `confirmed`, `completed`, `cancelled`), las opciones de filtro y `filterRequests`: búsqueda insensible a mayúsculas por servicio, mascota, proveedor o id; estado por valor del modelo; y fecha por mes natural (actual o anterior) usando `isoDate`. El filtrado es 100 % cliente y no altera las solicitudes. Las relaciones ausentes del catálogo activo muestran un texto de respaldo ("Servicio no disponible", etc.) en lugar de inventar datos. `components/requests/data.ts` queda como dataset de referencia heredado, sin consumidores en la pantalla.
+
+### Detalle de una solicitud (`/requests/[id]`)
+
+Server Component de composición (`app/(app)/requests/[id]/page.tsx`): enlace de vuelta al historial + `Suspense` (los `params` son dinámicos con Cache Components) que resuelve el segmento y delega en `RequestDetailView`. La URL usa el `id` real de MongoDB.
+
+| Componente | Props | Comportamiento |
+|---|---|---|
+| `RequestDetailBack` | — | Enlace "Volver a mis solicitudes" (`/requests`), siempre visible |
+| `RequestDetailView` | `id` | Client Component: carga `GET /api/service-requests/[id]` con la sesión HTTP-only y resuelve `petId`/`serviceId`/`providerId` con `usePets()`, `GET /api/services` y `GET /api/providers?serviceId=`. Estados: carga, error con reintento, no encontrada (`400`/`404`, sin revelar datos de otras cuentas) y éxito. Solo lectura: sin acciones de modificación |
+| `RequestDetailSummary` | `request`, `pet?`, `service?`, `provider?` | Card con franja primary (nombre del servicio o "Servicio no disponible") y ficha con mascota, proveedor y fecha/hora (`Sin fecha` sin `scheduledAt`) |
+| `RequestDetailNotes` | `notes?` | Notas de la solicitud con estado vacío explícito ("No se registraron notas…") |
+| `RequestDetailRecord` | `id`, `createdAt`, `updatedAt` | Identificador público y fechas administradas por el servidor, formateadas en local |
+
+Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (badge `RequestStatus`); nunca `approved`/`canceled`. Las relaciones ausentes del catálogo activo muestran "Mascota/Servicio/Proveedor no disponible".
 
 ### Bloques de Servicios (`/services`)
 
@@ -301,7 +320,8 @@ Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de inte
 | Mis Mascotas | Crear, editar y eliminar mascotas contra `/api/pets`; validación en cliente; carga y errores con estado propio; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
 | Dashboard | Saludo con el nombre de la sesión, conteo de mascotas y lista de mascotas desde `/api/pets`; estados de carga, error con reintento y vacío |
 | Solicitar Servicio | Mascotas, servicios y proveedores desde sus APIs reales; selección por IDs; validación de fecha/hora; `POST /api/service-requests` con estados de carga, error y éxito; estado sin mascotas con CTA |
-| Historial de solicitudes | Solicitudes reales de `GET /api/service-requests`; carga, error con reintento y vacío; búsqueda y filtros de estado/fecha en cliente; resumen de paginación dinámico |
+| Historial de solicitudes | Solicitudes reales de `GET /api/service-requests`; carga, error con reintento y vacío; búsqueda y filtros de estado/fecha en cliente; resumen de paginación dinámico; chevron hacia el detalle |
+| Detalle de solicitud | `GET /api/service-requests/[id]` con la sesión HTTP-only; carga, error con reintento y estado no encontrada (id inválido, inexistente o de otro usuario); relaciones resueltas con catálogos y mascotas; solo lectura |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
 | Footer / enlaces | Hover; hrefs placeholder |
 

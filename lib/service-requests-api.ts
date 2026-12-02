@@ -1,6 +1,6 @@
 /**
  * Cliente de las APIs de catálogo y solicitudes que consumen
- * `/services/request` y `/requests`.
+ * `/services/request`, `/requests` y `/requests/[id]`.
  *
  * El navegador solo envía referencias (`petId`, `serviceId`, `providerId`) y
  * los datos propios de la solicitud; la sesión HTTP-only identifica al usuario
@@ -313,6 +313,29 @@ export async function fetchServiceRequests(
       (serviceRequest): serviceRequest is ServiceRequestDto =>
         serviceRequest !== null
     );
+}
+
+/** `GET /api/service-requests/[id]` — una solicitud del usuario autenticado. */
+export async function fetchServiceRequestById(
+  id: string,
+  signal?: AbortSignal
+): Promise<ServiceRequestDto> {
+  const data = await requestJson(
+    `/api/service-requests/${encodeURIComponent(id)}`,
+    {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    }
+  );
+
+  const serviceRequest = toServiceRequest(data);
+
+  if (!serviceRequest) {
+    throw new ServiceRequestsApiError("Respuesta inesperada del servidor.", 500);
+  }
+
+  return serviceRequest;
 }
 
 /** `POST /api/service-requests` — crear una solicitud real. */

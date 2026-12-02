@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Button from "@/components/ui/Button";
 import ChevronRight from "@/components/icons/chevron-right";
 import RequestStatus from "@/components/requests/RequestStatus/RequestStatus";
@@ -117,13 +118,13 @@ function RequestRow({ request }: RequestRowProps) {
         <RequestStatus status={request.status} />
       </td>
       <td className="px-3 py-4 pr-4 text-right">
-        <button
-          type="button"
+        <Link
+          href={`/requests/${request.id}`}
           aria-label={`Ver detalle de ${request.service} para ${request.pet}`}
           className="inline-flex size-8 items-center justify-center rounded-full text-secondary transition-colors hover:bg-chip hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
         >
           <ChevronRight aria-hidden="true" className="size-4" />
-        </button>
+        </Link>
       </td>
     </tr>
   );
