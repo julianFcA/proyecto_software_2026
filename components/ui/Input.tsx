@@ -41,6 +41,8 @@ export interface InputProps {
   autoComplete?: string;
   /** Deshabilita el control (p. ej. mientras se envía el formulario). */
   disabled?: boolean;
+  /** Longitud máxima de texto admitida por el control. */
+  maxLength?: number;
 }
 
 /* Anatomía documentada (docs/design-system.md §5.3): control de 48px, fondo
@@ -71,6 +73,7 @@ export default function Input({
   endIcon,
   autoComplete,
   disabled = false,
+  maxLength,
 }: InputProps) {
   const id = useId();
   const errorId = `${id}-error`;
@@ -97,6 +100,7 @@ export default function Input({
     value,
     disabled,
     onChange: onChange ? (event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value) : undefined,
+    maxLength,
     "aria-invalid": error ? true : undefined,
     "aria-describedby": describedBy,
     "aria-required": required ? true : undefined,
@@ -118,6 +122,7 @@ export default function Input({
           placeholder={placeholder}
           value={value}
           disabled={disabled}
+          maxLength={maxLength}
           onChange={onChange ? (event) => onChange(event.target.value) : undefined}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}

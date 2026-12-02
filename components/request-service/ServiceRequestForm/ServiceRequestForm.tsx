@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Badge, { type BadgeType } from "@/components/ui/Badge";
+import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
-import Select from "@/components/ui/Select";
+import Select, { type SelectOption } from "@/components/ui/Select";
 import Check from "@/components/icons/check";
 import PawPrint from "@/components/icons/paw-print";
 import ShieldCheck from "@/components/icons/shield-check";
@@ -14,6 +15,7 @@ import {
   type ServiceRequestErrors,
   type ServiceRequestValues,
 } from "@/lib/request-service";
+import type { ServiceCatalogItem } from "@/lib/service-requests-api";
 
 interface StatusConfig {
   label: string;
@@ -31,17 +33,32 @@ const STATUS_CONFIG: Record<RequestFormStatus, StatusConfig> = {
   error: { label: "No se pudo enviar", type: "canceled" },
 };
 
+const ERROR_BANNER_CLASSES =
+  "flex flex-col items-start gap-3 rounded-input border border-accent bg-accent-soft px-3.5 py-2.5 text-note text-accent-strong";
+
 export interface ServiceRequestFormProps {
   status: RequestFormStatus;
   values: ServiceRequestValues;
   errors: ServiceRequestErrors;
-  /** Nombres de mascota disponibles (mascotas del usuario autenticado). */
-  petOptions: readonly string[];
-  /** Etiquetas únicas de servicio (`data/services.json`). */
-  serviceOptions: readonly string[];
+  /** Mascotas del usuario autenticado, identificadas por `id`. */
+  petOptions: readonly SelectOption[];
+  /** Servicios activos de `GET /api/services`. */
+  serviceOptions: readonly SelectOption[];
+  /** Proveedores activos del servicio seleccionado. */
+  providerOptions: readonly SelectOption[];
   selectedPet?: Pet;
-  /** Descripción del servicio que originó la solicitud. */
-  selectedServiceDescription?: string;
+  selectedService?: ServiceCatalogItem;
+  servicesLoading: boolean;
+  servicesError: string | null;
+  providersLoading: boolean;
+  providersError: string | null;
+  petsLoading: boolean;
+  petsError: string | null;
+  submitError: string | null;
+  createdRequestId?: string;
+  onRetryServices: () => void;
+  onRetryProviders: () => void;
+  onRetryPets: () => void;
   onChange: (patch: Partial<ServiceRequestValues>) => void;
 }
 
@@ -49,8 +66,8 @@ export interface ServiceRequestFormProps {
  * Card "Detalles del servicio" con el formulario de la solicitud.
  *
  * Reutiliza `Select`, `Input` y `Badge` del UI Kit y mantiene el estado en
- * `RequestServiceView` (componente controlado). La validación se muestra con
- * el patrón `Error` del Input y el mensaje accesible del Select.
+ * `RequestServiceView` (componente controlado). Los selectores trabajan con
+ * IDs reales; los nombres nunca identifican una mascota, servicio o proveedor.
  */
 export default function ServiceRequestForm({
   status,
@@ -58,14 +75,42 @@ export default function ServiceRequestForm({
   errors,
   petOptions,
   serviceOptions,
+  providerOptions,
   selectedPet,
-  selectedServiceDescription,
+  selectedService,
+  servicesLoading,
+  servicesError,
+  providersLoading,
+  providersError,
+  petsLoading,
+  petsError,
+  submitError,
+  createdRequestId,
+  onRetryServices,
+  onRetryProviders,
+  onRetryPets,
   onChange,
 }: ServiceRequestFormProps) {
   const statusConfig = STATUS_CONFIG[status];
   const notesPlaceholder = selectedPet
     ? `Revisión anual de ${selectedPet.name}. Llevaré su cartilla de vacunación actualizada.`
     : "Cuéntale al proveedor lo que necesite saber sobre tu mascota.";
+
+  const servicePlaceholder = servicesLoading
+    ? "Cargando servicios…"
+    : servicesError
+      ? "No se pudieron cargar los servicios"
+      : "Elige un servicio";
+
+  const providerPlaceholder = !values.serviceId
+    ? "Elige primero un servicio"
+    : providersLoading
+      ? "Cargando proveedores…"
+      : providersError
+        ? "No se pudieron cargar los proveedores"
+        : providerOptions.length === 0
+          ? "Sin proveedores disponibles"
+          : "Elige un proveedor";
 
   return (
     <section
@@ -93,6 +138,34 @@ export default function ServiceRequestForm({
         </Badge>
       </header>
 
+      {servicesError ? (
+        <div role="alert" className={ERROR_BANNER_CLASSES}>
+          <p>{servicesError}</p>
+          <Button
+            type="secondary"
+            label="Reintentar catálogo"
+            onClick={onRetryServices}
+          />
+        </div>
+      ) : null}
+
+      {petsError ? (
+        <div role="alert" className={ERROR_BANNER_CLASSES}>
+          <p>{petsError}</p>
+          <Button
+            type="secondary"
+            label="Reintentar mascotas"
+            onClick={onRetryPets}
+          />
+        </div>
+      ) : null}
+
+      {submitError ? (
+        <div role="alert" className={ERROR_BANNER_CLASSES}>
+          <p>{submitError}</p>
+        </div>
+      ) : null}
+
       {status === "submitted" ? (
         <div
           role="status"
@@ -107,8 +180,10 @@ export default function ServiceRequestForm({
               Tu solicitud fue enviada
             </p>
             <p className="text-note text-secondary">
-              Quedará pendiente hasta que el proveedor la confirme. Si cambias
-              algún dato, podrás enviarla de nuevo.
+              Quedará pendiente hasta que el proveedor la confirme.
+              {createdRequestId
+                ? ` Número de solicitud: ${createdRequestId}.`
+                : ""}
             </p>
           </div>
         </div>
@@ -119,12 +194,12 @@ export default function ServiceRequestForm({
           <Select
             label="Seleccionar Mascota"
             options={petOptions}
-            value={values.petName}
-            onChange={(petName) => onChange({ petName })}
-            placeholder="Elige una mascota"
+            value={values.petId}
+            onChange={(petId) => onChange({ petId })}
+            placeholder={petsLoading ? "Cargando mascotas…" : "Elige una mascota"}
             error={errors.pet}
             required
-            disabled={petOptions.length === 0}
+            disabled={petsLoading || petOptions.length === 0}
           />
 
           {selectedPet ? (
@@ -167,16 +242,64 @@ export default function ServiceRequestForm({
           <Select
             label="Seleccionar Servicio"
             options={serviceOptions}
-            value={values.serviceLabel}
-            onChange={(serviceLabel) => onChange({ serviceLabel })}
-            placeholder="Elige un servicio"
+            value={values.serviceId}
+            onChange={(serviceId) => onChange({ serviceId })}
+            placeholder={servicePlaceholder}
             error={errors.service}
             required
+            disabled={
+              servicesLoading || Boolean(servicesError) || serviceOptions.length === 0
+            }
           />
 
-          {selectedServiceDescription ? (
+          {selectedService?.description ? (
             <p className="text-support text-secondary">
-              {selectedServiceDescription}
+              {selectedService.description}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Select
+            label="Seleccionar Proveedor"
+            options={providerOptions}
+            value={values.providerId}
+            onChange={(providerId) => onChange({ providerId })}
+            placeholder={providerPlaceholder}
+            error={errors.provider}
+            required
+            disabled={
+              !values.serviceId ||
+              providersLoading ||
+              Boolean(providersError) ||
+              providerOptions.length === 0
+            }
+          />
+
+          {providersLoading ? (
+            <p className="text-support text-secondary" aria-live="polite">
+              Cargando proveedores del servicio…
+            </p>
+          ) : null}
+
+          {providersError ? (
+            <div role="alert" className={ERROR_BANNER_CLASSES}>
+              <p>{providersError}</p>
+              <Button
+                type="secondary"
+                label="Reintentar proveedores"
+                onClick={onRetryProviders}
+              />
+            </div>
+          ) : null}
+
+          {!providersLoading &&
+          !providersError &&
+          values.serviceId !== "" &&
+          providerOptions.length === 0 ? (
+            <p className="text-support text-secondary">
+              Este servicio no tiene proveedores disponibles. Elige otro
+              servicio para continuar.
             </p>
           ) : null}
         </div>
@@ -206,11 +329,13 @@ export default function ServiceRequestForm({
           placeholder={notesPlaceholder}
           value={values.notes}
           onChange={(notes) => onChange({ notes })}
+          error={errors.notes}
           hint={
             <span aria-live="polite">
               {values.notes.length} / {MAX_REQUEST_NOTES} caracteres
             </span>
           }
+          maxLength={MAX_REQUEST_NOTES}
           textarea
         />
 

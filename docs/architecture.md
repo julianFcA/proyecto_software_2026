@@ -103,7 +103,7 @@ analisis_dise-o_sistema_2026/
 │   ├── illustrations/hero/   # SVGs que componen la ilustración del Hero (atmosphere, woman, man, …)
 │   └── images/               # Raster: fotos de servicios, "Sobre Nosotros" y mascotas (`pets/`)
 ├── data/
-│   └── services.json         # Dataset local del catálogo de servicios (única fuente de datos)
+│   └── services.json         # Dataset local del catálogo público de `/services`
 ├── lib/
 │   ├── cn.ts                 # unión de clases Tailwind
 │   ├── pets.ts               # modelo `Pet` del cliente + formateadores de edad/registro
@@ -112,8 +112,9 @@ analisis_dise-o_sistema_2026/
 │   ├── cloudinary.ts         # Configuración server-only de Cloudinary (`CLOUDINARY_URL`) y firma de uploads
 │   ├── pet-image-upload.ts   # Cliente de upload de fotos de mascota (validación + firma + Cloudinary)
 │   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
+│   ├── service-requests-api.ts # cliente de catálogo de solicitud y `POST /api/service-requests`
 │   ├── storage/
-│   │   └── service-requests.ts # CRUD preparado de solicitudes en `localStorage`
+│   │   └── service-requests.ts # CRUD heredado de solicitudes en `localStorage` (sin uso en creación)
 │   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
 ├── docs/                     # Documentación técnica (fuente canónica)
 │   ├── design-system.md
@@ -208,13 +209,13 @@ Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `Add
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `RequestServiceHeader` | — | Antetítulo, `<h1>` y descripción de la ruta |
-| `RequestServiceView` | — | Client Component: lee `?service=` y la colección local de mascotas, deriva la mascota seleccionada, valida y persiste la solicitud con `addServiceRequest`; si no hay mascotas muestra `RequestServiceEmpty` |
-| `ServiceRequestForm` | `status`, `values`, `errors`, `petOptions`, `serviceOptions`, `selectedPet`, `selectedServiceDescription`, `onChange` | Campos de mascota, servicio, fecha, hora y notas; selector de mascota deshabilitado sin opciones; ficha de la mascota con foto o chip de pata |
-| `ServiceRequestSummary` | `status`, `pet?`, `service`, `dateTimeLabel` | Resumen, proveedor, precio y botón `submit` con estados loading/enviado |
+| `RequestServiceView` | — | Client Component: carga mascotas (`usePets`), servicios (`GET /api/services`) y proveedores (`GET /api/providers?serviceId=`); identifica cada selección por `id`, valida fecha/hora, combina ambas en `scheduledAt` y crea la solicitud con `POST /api/service-requests` mediante `lib/service-requests-api.ts`. Conserva el ID de la solicitud creada y muestra `RequestServiceEmpty` cuando no hay mascotas |
+| `ServiceRequestForm` | `status`, `values`, `errors`, `petOptions`, `serviceOptions`, `providerOptions`, `selectedPet`, `selectedService`, estados de carga/error y reintentos, `onChange` | Campos de mascota, servicio, proveedor, fecha, hora y notas; selectores por ID con estados de carga, error y sin proveedores; ficha de la mascota con foto o chip de pata |
+| `ServiceRequestSummary` | `status`, `pet?`, `service?`, `provider?`, `dateTimeLabel`, `submitDisabled`, `createdRequestId?` | Resumen con nombre, duración y precio del servicio y nombre/ciudad/dirección/rating del proveedor; botón `submit` con estados loading/enviado y enlace a `/requests` tras el éxito |
 | `RequestServiceEmpty` | — | Estado sin mascotas con `dog_cat.svg` y `Button href="/my-pets"`; no inventa datos |
 | `RequestNextSteps` | — | Bloque informativo "¿Qué pasa después?" |
 
-La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario se envía en cliente con una pausa simulada y guarda la solicitud en `localStorage` (`petcare.serviceRequests.v1`, estado `pending`); el historial de `/requests` sigue siendo estático en esta fase.
+La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor. `?service=` se aplica únicamente cuando es un ObjectId presente en el catálogo cargado. El historial de `/requests` sigue siendo estático en esta fase.
 
 ### Persistencia local (`lib/storage/`)
 
@@ -222,7 +223,7 @@ La página es un Server Component que compone el encabezado y envuelve `RequestS
 |---|---|---|
 | `lib/storage/service-requests.ts` | `petcare.serviceRequests.v1` | `getServiceRequests`, `saveServiceRequests`, `addServiceRequest`, `updateServiceRequestStatus`, `deleteServiceRequest`; emite `petcare:service-requests-changed` |
 
-Las mascotas ya no se guardan en `localStorage`: `lib/pets-api.ts` consume `/api/pets` (la cookie HTTP-only identifica al propietario) y `lib/use-pets.ts` expone `usePets()` con `{ pets, loading, error, reload }`. `loading` cubre solo la carga inicial y `reload` refresca la lista después de cada mutación. Las solicitudes del formulario de servicio siguen usando `localStorage` (funcionalidad distinta).
+Las mascotas ya no se guardan en `localStorage`: `lib/pets-api.ts` consume `/api/pets` (la cookie HTTP-only identifica al propietario) y `lib/use-pets.ts` expone `usePets()` con `{ pets, loading, error, reload }`. `loading` cubre solo la carga inicial y `reload` refresca la lista después de cada mutación. La creación de solicitudes dejó de usar `localStorage`: ahora se realiza contra `POST /api/service-requests` y el estado vive en MongoDB. `lib/storage/service-requests.ts` se conserva por compatibilidad, pero ya no tiene consumidores en la creación.
 
 ### Bloques del Historial de Solicitudes (`/requests`)
 
@@ -285,7 +286,7 @@ La ruta conserva el nombre de segmento `[id]` de `/providers/[id]` y muestra la 
 
 ## 4. Interactividad requerida (frontend, sin backend)
 
-Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de interacciones sigue resuelto en cliente; la única persistencia local es `localStorage` para solicitudes (`lib/storage/service-requests.ts`).
+Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de interacciones del catálogo público sigue resuelto en cliente; la creación de solicitudes usa `POST /api/service-requests` y ya no persiste en `localStorage`.
 
 | Elemento | Interacción |
 |---|---|
@@ -295,7 +296,7 @@ Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de inte
 | Services favoritos | Toggle corazón (estado normal ↔ guardado) |
 | Mis Mascotas | Crear, editar y eliminar mascotas contra `/api/pets`; validación en cliente; carga y errores con estado propio; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
 | Dashboard | Saludo con el nombre de la sesión, conteo de mascotas y lista de mascotas desde `/api/pets`; estados de carga, error con reintento y vacío |
-| Solicitar Servicio | Mascota y servicio desde la colección local y el JSON; validación de fecha/hora; envío simulado que persiste la solicitud en `localStorage`; estado sin mascotas con CTA |
+| Solicitar Servicio | Mascotas, servicios y proveedores desde sus APIs reales; selección por IDs; validación de fecha/hora; `POST /api/service-requests` con estados de carga, error y éxito; estado sin mascotas con CTA |
 | Historial de solicitudes | Búsqueda y filtros de estado/fecha aplicados en cliente sobre el historial; estado sin resultados y resumen de paginación dinámico |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
 | Footer / enlaces | Hover; hrefs placeholder |
@@ -367,3 +368,14 @@ Las fotos de mascotas viven en Cloudinary; MongoDB solo guarda la URL en `pets.p
 - **Variable**: `CLOUDINARY_URL=cloudinary://API_KEY:API_SECRET@CLOUD_NAME` en `.env.local` (ignorado por `.gitignore` mediante `.env*`). Es una variable de servidor: no existe `NEXT_PUBLIC_` equivalente y nunca se envía al navegador.
 - **Credenciales**: el API Secret solo se usa en el servidor para firmar. Ni el secreto, ni `CLOUDINARY_URL`, ni la configuración completa del SDK se devuelven en JSON, se registran en logs o se incluyen en código versionado.
 - **Prohibido** en esta arquitectura: Base64, imágenes en MongoDB, imágenes en `localStorage` y cualquier credencial privada en el cliente.
+
+## 10. API de catálogo de lectura
+
+El formulario `/services/request` consume el catálogo de MongoDB mediante estos endpoints de solo lectura, protegidos por la sesión HTTP-only (`requireUser()`); el cliente nunca envía ni elige un `userId`.
+
+| Endpoint | Respuesta | Reglas |
+|---|---|---|
+| `GET /api/services` | `{ services: ServiceResponse[] }` | Solo servicios con `active: true`. DTO: `id`, `name`, `description`, `category`, `imageUrl?`, `durationMinutes?`, `price?`. No expone `_id`, `active`, `createdAt` ni `updatedAt`. |
+| `GET /api/providers?serviceId=<ObjectId>` | `{ providers: ProviderResponse[] }` | `serviceId` es obligatorio y debe ser un ObjectId válido (`400` si falta o es inválido). Solo devuelve proveedores activos relacionados mediante `providerServices.active` con un servicio activo. Un servicio válido sin proveedores responde `200` con `providers: []`. DTO: `id`, `name`, `businessName?`, `description`, `phone?`, `email?`, `address?`, `city?`, `imageUrl?`, `rating?`, `reviewCount?`; no expone campos internos. |
+
+Ambos Route Handlers delegan la consulta en los repositorios existentes (`findActiveServices()` y `findActiveProvidersByServiceId()`) y usan serialización explícita (`app/api/services/serialization.ts` y `app/api/providers/serialization.ts`). No acceden directamente a MongoDB. `/services/request` ya los consume junto con `GET /api/pets` y `POST /api/service-requests`; `data/services.json` y `localStorage` quedaron fuera del flujo de creación.

@@ -3,10 +3,20 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import ChevronDown from "@/components/icons/chevron-down";
 
+/** Opción con valor e etiqueta independientes. */
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+/** Las opciones siguen aceptando `string[]` por retrocompatibilidad. */
+export type SelectOptionInput = string | SelectOption;
+
 export interface SelectProps {
   /** Etiqueta visible (Bold 13 #173d39). */
   label: string;
-  options: readonly string[];
+  /** Opciones como `string[]` (valor = etiqueta) o `SelectOption[]`. */
+  options: readonly SelectOptionInput[];
   /** Valor seleccionado (uso controlado junto a `onChange`). */
   value?: string;
   onChange?: (value: string) => void;
@@ -63,10 +73,19 @@ export default function Select({
   const [highlightIndex, setHighlightIndex] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
 
+  const normalizedOptions: SelectOption[] = options.map((option) =>
+    typeof option === "string"
+      ? { value: option, label: option }
+      : option
+  );
+
   const selectedValue = value ?? internalValue;
   const selectedIndex = selectedValue
-    ? options.findIndex((option) => option === selectedValue)
+    ? normalizedOptions.findIndex((option) => option.value === selectedValue)
     : -1;
+  const selectedOption = normalizedOptions.find(
+    (option) => option.value === selectedValue
+  );
 
   const optionId = useCallback(
     (index: number) => `${id}-option-${index}`,
@@ -79,9 +98,9 @@ export default function Select({
   }, [selectedIndex]);
 
   const choose = useCallback(
-    (option: string) => {
-      setInternalValue(option);
-      onChange?.(option);
+    (option: SelectOption) => {
+      setInternalValue(option.value);
+      onChange?.(option.value);
       setOpen(false);
       triggerRef.current?.focus();
     },
@@ -111,6 +130,7 @@ export default function Select({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
+    if (normalizedOptions.length === 0) return;
     switch (event.key) {
       case "Escape":
         if (open) {
@@ -123,20 +143,25 @@ export default function Select({
         if (!open) {
           openList();
         } else {
-          setHighlightIndex((current) => (current + 1) % options.length);
+          setHighlightIndex(
+            (current) => (current + 1) % normalizedOptions.length
+          );
         }
         break;
       case "ArrowUp":
         event.preventDefault();
         if (open) {
-          setHighlightIndex((current) => (current <= 0 ? options.length - 1 : current - 1));
+          setHighlightIndex((current) =>
+            current <= 0 ? normalizedOptions.length - 1 : current - 1
+          );
         }
         break;
       case "Enter":
       case " ":
         event.preventDefault();
         if (open) {
-          choose(options[highlightIndex]);
+          const option = normalizedOptions[highlightIndex];
+          if (option) choose(option);
         } else {
           openList();
         }
@@ -180,7 +205,7 @@ export default function Select({
         className={triggerClasses}
       >
         <span className="min-w-0 truncate text-secondary">
-          {selectedValue ?? placeholder}
+          {selectedOption?.label ?? placeholder}
         </span>
         <ChevronDown
           className={
@@ -204,8 +229,8 @@ export default function Select({
           role="listbox"
           className="absolute top-full z-10 mt-2 max-h-60 w-full overflow-y-auto overscroll-contain rounded-input border border-border bg-surface py-2 shadow-card"
         >
-          {options.map((option, index) => {
-            const isSelected = option === selectedValue;
+          {normalizedOptions.map((option, index) => {
+            const isSelected = option.value === selectedValue;
             const isHighlighted = index === highlightIndex;
             const optionClasses = [
               "w-full px-3.5 py-2.5 text-left text-control-sm",
@@ -215,7 +240,7 @@ export default function Select({
 
             return (
               <li
-                key={option}
+                key={`${option.value}-${index}`}
                 id={optionId(index)}
                 role="option"
                 aria-selected={isSelected}
@@ -223,7 +248,7 @@ export default function Select({
                 onMouseEnter={() => setHighlightIndex(index)}
                 onClick={() => choose(option)}
               >
-                {option}
+                {option.label}
               </li>
             );
           })}

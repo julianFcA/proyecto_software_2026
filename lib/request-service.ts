@@ -1,18 +1,22 @@
 /**
  * Tipos y formateadores de la pantalla Solicitar Servicio (`/services/request`).
- * La UI solo consume estos helpers: reemplazar la fuente de datos local por una
- * API no obliga a tocar los componentes.
+ *
+ * La UI identifica mascota, servicio y proveedor por su `id` de MongoDB; los
+ * nombres solo se usan para mostrar etiquetas. El formulario mantiene fecha y
+ * hora separadas y las combina en `scheduledAt` al enviar.
  */
 
-/** Estados del formulario de solicitud (sin backend en esta fase). */
+/** Estados del formulario de solicitud. */
 export type RequestFormStatus = "draft" | "submitting" | "submitted" | "error";
 
 /** Valores controlados del formulario. */
 export interface ServiceRequestValues {
-  /** Nombre de la mascota seleccionada (los nombres del dataset son únicos). */
-  petName: string;
-  /** Etiqueta única del servicio seleccionado (título, o título + ciudad). */
-  serviceLabel: string;
+  /** `_id` de la mascota seleccionada. */
+  petId: string;
+  /** `_id` del servicio seleccionado. */
+  serviceId: string;
+  /** `_id` del proveedor seleccionado. */
+  providerId: string;
   /** Fecha en formato `YYYY-MM-DD` que devuelve el control nativo. */
   date: string;
   /** Hora en formato `HH:MM` que devuelve el control nativo. */
@@ -24,8 +28,10 @@ export interface ServiceRequestValues {
 export interface ServiceRequestErrors {
   pet?: string;
   service?: string;
+  provider?: string;
   date?: string;
   time?: string;
+  notes?: string;
 }
 
 /** Límite de caracteres de "Notas para el proveedor". */
@@ -84,4 +90,36 @@ export function formatRequestDateTime(
   const timeLabel = formatRequestTime(time);
   if (!dateLabel || !timeLabel) return null;
   return `${dateLabel} · ${timeLabel}`;
+}
+
+/**
+ * Combinar fecha (`YYYY-MM-DD`) y hora (`HH:MM`) locales en un ISO 8601
+ * completo, que es el único formato que acepta `POST /api/service-requests`.
+ * Devuelve `null` si alguno de los dos valores no es válido.
+ */
+export function toScheduledAtISO(isoDate: string, time: string): string | null {
+  if (!formatRequestDate(isoDate) || !formatRequestTime(time)) return null;
+
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+  const date = new Date(year, month - 1, day, hours, minutes, 0, 0);
+
+  if (Number.isNaN(date.getTime())) return null;
+
+  return date.toISOString();
+}
+
+/** Fecha local en formato ISO corto (`YYYY-MM-DD`). */
+export function toRequestISODate(date: Date): string {
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** `50000` → `$50.000` (formato determinista, sin depender del ICU del runtime). */
+export function formatRequestPrice(amount: number): string {
+  const digits = Math.round(amount)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `$${digits}`;
 }

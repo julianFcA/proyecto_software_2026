@@ -6,186 +6,378 @@ import RequestServiceEmpty from "@/components/request-service/RequestServiceEmpt
 import ServiceRequestForm from "@/components/request-service/ServiceRequestForm/ServiceRequestForm";
 import ServiceRequestSummary from "@/components/request-service/ServiceRequestSummary/ServiceRequestSummary";
 import RequestNextSteps from "@/components/request-service/RequestNextSteps/RequestNextSteps";
-import { services, toISODate } from "@/lib/services";
-import { addServiceRequest } from "@/lib/storage/service-requests";
-import { usePets } from "@/lib/use-pets";
 import {
+  MAX_REQUEST_NOTES,
   formatRequestDateTime,
+  formatRequestDate,
+  formatRequestTime,
+  toRequestISODate,
+  toScheduledAtISO,
   type RequestFormStatus,
   type ServiceRequestErrors,
   type ServiceRequestValues,
 } from "@/lib/request-service";
+import {
+  ServiceRequestsApiError,
+  createServiceRequest,
+  fetchProviders,
+  fetchServices,
+  isAbortError,
+  type ProviderCatalogItem,
+  type ServiceCatalogItem,
+  type ServiceRequestDto,
+} from "@/lib/service-requests-api";
+import type { SelectOption } from "@/components/ui/Select";
+import { usePets } from "@/lib/use-pets";
 
-/** Duración del envío simulado (no hay API real en esta fase). */
-const SUBMIT_DELAY_MS = 900;
+const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
+
+function toErrorMessage(cause: unknown): string {
+  if (cause instanceof ServiceRequestsApiError) return cause.message;
+
+  return "No pudimos completar la operación. Inténtalo de nuevo.";
+}
 
 /**
  * Estado y composición de Solicitar Servicio: formulario (izquierda) y resumen
  * + "¿Qué pasa después?" (derecha) dentro de un único `<form>`, para que el
  * botón del resumen sea el `submit` y el resumen se actualice con cada cambio.
  *
- * Fuentes de datos: mascotas del usuario autenticado (`usePets` →
- * `GET /api/pets`) y catálogo de servicios del JSON existente (vía
- * `lib/services.ts`).
- * El servicio puede llegar por `?service=<id>` desde `/services`; si no, se
- * parte del primero del catálogo. Si no hay mascotas registradas se muestra un
- * estado que dirige a `/my-pets`, sin inventar datos.
+ * Fuentes de datos reales: mascotas de `GET /api/pets` (`usePets`), catálogo
+ * de `GET /api/services`, proveedores de `GET /api/providers?serviceId=...` y
+ * creación con `POST /api/service-requests`. El formulario solo maneja IDs de
+ * MongoDB; los nombres se usan exclusivamente como etiquetas.
  */
 export default function RequestServiceView() {
   const searchParams = useSearchParams();
   const requestedServiceId = searchParams.get("service");
-  const { pets, loading } = usePets();
+  const {
+    pets,
+    loading: petsLoading,
+    error: petsError,
+    reload: reloadPets,
+  } = usePets();
 
-  /* Etiqueta única por servicio: el `Select` trabaja con strings, así que los
-     títulos repetidos se desambiguan con la ciudad (mismo dataset). */
-  const serviceOptions = useMemo(() => {
-    const titleCount = services.reduce<Record<string, number>>(
-      (counts, service) => {
-        counts[service.title] = (counts[service.title] ?? 0) + 1;
-        return counts;
-      },
-      {}
-    );
+  const [services, setServices] = useState<ServiceCatalogItem[]>([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [servicesError, setServicesError] = useState<string | null>(null);
+  const [servicesAttempt, setServicesAttempt] = useState(0);
 
-    return services.map((service) => ({
-      id: service.id,
-      label:
-        titleCount[service.title] > 1
-          ? `${service.title} · ${service.location}`
-          : service.title,
-    }));
-  }, []);
+  const [providers, setProviders] = useState<ProviderCatalogItem[]>([]);
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [providersError, setProvidersError] = useState<string | null>(null);
+  const [providersAttempt, setProvidersAttempt] = useState(0);
 
-  const [values, setValues] = useState<ServiceRequestValues>(() => {
-    const initialId =
-      serviceOptions.find((option) => option.id === requestedServiceId)?.id ??
-      services[0].id;
-    const initialService =
-      serviceOptions.find((option) => option.id === initialId)?.label ??
-      services[0].title;
-
-    return {
-      /* Se resuelve después de cargar las mascotas desde la API. */
-      petName: "",
-      serviceLabel: initialService,
-      date: "",
-      time: "",
-      notes: "",
-    };
+  const [values, setValues] = useState<ServiceRequestValues>({
+    petId: "",
+    serviceId: "",
+    providerId: "",
+    date: "",
+    time: "",
+    notes: "",
   });
   const [errors, setErrors] = useState<ServiceRequestErrors>({});
   const [status, setStatus] = useState<RequestFormStatus>("draft");
-  const submitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [createdRequest, setCreatedRequest] =
+    useState<ServiceRequestDto | null>(null);
 
-  /* Mascota efectiva derivada: si la selección sigue existiendo se respeta; si
-     aún no hay selección o la mascota desapareció, se usa la primera. No se
-     guarda en estado para no inventar una selección durante la hidratación. */
-  const effectivePetName =
-    values.petName !== "" && pets.some((pet) => pet.name === values.petName)
-      ? values.petName
-      : pets[0]?.name ?? "";
+  const submittingRef = useRef(false);
+  const valuesRef = useRef(values);
+
+  useEffect(() => {
+    valuesRef.current = values;
+  }, [values]);
+
+  /* Catálogo de servicios: carga inicial y reintento explícito. Los estados de
+     carga se activan en el manejador del reintento, no en el cuerpo del
+     efecto. `?service=` solo se aplica si es un ObjectId presente en el
+     catálogo y el usuario aún no eligió un servicio. */
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchServices(controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+
+        setServices(list);
+
+        if (
+          requestedServiceId &&
+          OBJECT_ID_PATTERN.test(requestedServiceId) &&
+          list.some((service) => service.id === requestedServiceId) &&
+          valuesRef.current.serviceId === ""
+        ) {
+          setValues((current) =>
+            current.serviceId === ""
+              ? { ...current, serviceId: requestedServiceId }
+              : current
+          );
+          setProviders([]);
+          setProvidersLoading(true);
+          setProvidersError(null);
+        }
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted && !isAbortError(cause)) {
+          setServicesError(toErrorMessage(cause));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setServicesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [servicesAttempt, requestedServiceId]);
+
+  /* Proveedores del servicio seleccionado; una nueva selección cancela la
+     petición anterior. Los estados de carga y el proveedor anterior se
+     limpian en `handleChange`/`retryProviders`. */
+  useEffect(() => {
+    const serviceId = values.serviceId;
+
+    if (!serviceId) return;
+
+    const controller = new AbortController();
+
+    fetchProviders(serviceId, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+
+        setProviders(list);
+
+        if (list.length === 1) {
+          const [provider] = list;
+
+          setValues((current) =>
+            current.serviceId === serviceId && current.providerId === ""
+              ? { ...current, providerId: provider.id }
+              : current
+          );
+        }
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted && !isAbortError(cause)) {
+          setProvidersError(toErrorMessage(cause));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProvidersLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [values.serviceId, providersAttempt]);
+
+  const retryServices = () => {
+    setServices([]);
+    setServicesLoading(true);
+    setServicesError(null);
+    setServicesAttempt((attempt) => attempt + 1);
+  };
+
+  const retryProviders = () => {
+    if (!values.serviceId) return;
+
+    setProviders([]);
+    setProvidersLoading(true);
+    setProvidersError(null);
+    setProvidersAttempt((attempt) => attempt + 1);
+  };
+
+  /* La primera mascota se propone por defecto, pero la selección siempre se
+     identifica por `id`; si la mascota ya no existe se cae a la primera. */
+  const effectivePetId = pets.some((pet) => pet.id === values.petId)
+    ? values.petId
+    : (pets[0]?.id ?? "");
 
   const formValues: ServiceRequestValues = {
     ...values,
-    petName: effectivePetName,
+    petId: effectivePetId,
   };
 
-  const selectedPet = pets.find((pet) => pet.name === effectivePetName);
-  const formErrors = selectedPet
-    ? { ...errors, pet: undefined }
-    : errors;
-  const selectedOption = serviceOptions.find(
-    (option) => option.label === values.serviceLabel
+  const selectedPet = pets.find((pet) => pet.id === effectivePetId);
+  const selectedService = services.find(
+    (service) => service.id === values.serviceId
   );
-  const selectedService =
-    (selectedOption
-      ? services.find((service) => service.id === selectedOption.id)
-      : undefined) ?? services[0];
+  const selectedProvider = providers.find(
+    (provider) => provider.id === values.providerId
+  );
 
-  const today = toISODate(new Date());
+  const petOptions = useMemo<SelectOption[]>(
+    () =>
+      pets.map((pet) => ({
+        value: pet.id,
+        label: pet.breed ? `${pet.name} · ${pet.breed}` : pet.name,
+      })),
+    [pets]
+  );
+
+  const serviceOptions = useMemo<SelectOption[]>(
+    () => services.map((service) => ({ value: service.id, label: service.name })),
+    [services]
+  );
+
+  const providerOptions = useMemo<SelectOption[]>(
+    () =>
+      providers.map((provider) => ({
+        value: provider.id,
+        label: provider.businessName ?? provider.name,
+      })),
+    [providers]
+  );
+
+  const today = toRequestISODate(new Date());
   const dateTimeLabel = formatRequestDateTime(values.date, values.time);
 
+  const catalogBlocked =
+    servicesLoading ||
+    Boolean(servicesError) ||
+    petsLoading ||
+    Boolean(petsError);
+  const providersBlocked =
+    providersLoading ||
+    Boolean(providersError) ||
+    (values.serviceId !== "" && providers.length === 0);
+  const submitDisabled = catalogBlocked || providersBlocked;
+
   const handleChange = (patch: Partial<ServiceRequestValues>) => {
-    setValues((current) => ({ ...current, ...patch }));
+    const serviceChanged =
+      patch.serviceId !== undefined && patch.serviceId !== values.serviceId;
+
+    setValues((current) => {
+      const next = { ...current, ...patch };
+
+      if (
+        patch.serviceId !== undefined &&
+        patch.serviceId !== current.serviceId
+      ) {
+        next.providerId = "";
+      }
+
+      return next;
+    });
+
+    if (serviceChanged) {
+      setProviders([]);
+      setProvidersLoading(patch.serviceId !== "");
+      setProvidersError(null);
+    }
 
     setErrors((current) => {
       if (Object.keys(current).length === 0) return current;
 
       const next = { ...current };
-      if (patch.petName !== undefined) next.pet = undefined;
-      if (patch.serviceLabel !== undefined) next.service = undefined;
+      if (patch.petId !== undefined) next.pet = undefined;
+      if (patch.serviceId !== undefined) {
+        next.service = undefined;
+        next.provider = undefined;
+      }
+      if (patch.providerId !== undefined) next.provider = undefined;
       if (patch.date !== undefined) next.date = undefined;
       if (patch.time !== undefined) next.time = undefined;
+      if (patch.notes !== undefined) next.notes = undefined;
       return next;
     });
 
-    /* Editar después de enviar invalida el estado anterior: vuelve a "Sin
-       enviar" para que la solicitud pueda enviarse de nuevo. */
-    if (status === "submitted" || status === "error") setStatus("draft");
+    if (status !== "submitting" && status !== "draft") {
+      setStatus("draft");
+      setSubmitError(null);
+      setCreatedRequest(null);
+    }
   };
 
   const validate = (): ServiceRequestErrors => {
     const next: ServiceRequestErrors = {};
 
-    if (!pets.some((pet) => pet.name === effectivePetName)) {
+    if (!selectedPet) {
       next.pet = "Selecciona una mascota.";
     }
-    if (!selectedOption) {
+    if (!selectedService) {
       next.service = "Selecciona un servicio.";
     }
-    if (!values.date) {
-      next.date = "Selecciona una fecha.";
+    if (providersLoading) {
+      next.provider = "Espera a que terminen de cargar los proveedores.";
+    } else if (!selectedProvider) {
+      next.provider =
+        values.serviceId !== "" && providers.length === 0
+          ? "Este servicio no tiene proveedores disponibles."
+          : "Selecciona un proveedor.";
+    }
+    if (!formatRequestDate(values.date)) {
+      next.date = "Selecciona una fecha válida.";
     } else if (values.date < today) {
       next.date = "La fecha no puede ser anterior a hoy.";
     }
-    if (!values.time) {
-      next.time = "Selecciona una hora.";
+    if (!formatRequestTime(values.time)) {
+      next.time = "Selecciona una hora válida.";
+    }
+    if (values.notes.trim().length > MAX_REQUEST_NOTES) {
+      next.notes = `Las notas no pueden superar ${MAX_REQUEST_NOTES} caracteres.`;
     }
 
     return next;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (status === "submitting" || status === "submitted") return;
+
+    if (submittingRef.current || status === "submitting" || status === "submitted") {
+      return;
+    }
+
+    if (catalogBlocked) {
+      setStatus("error");
+      setSubmitError(
+        servicesError
+          ? "No se pudo cargar el catálogo de servicios. Inténtalo de nuevo."
+          : "No se pudieron cargar tus mascotas. Inténtalo de nuevo."
+      );
+      return;
+    }
 
     const nextErrors = validate();
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    /* Envío simulado en cliente y persistencia local de la solicitud. */
-    setStatus("submitting");
-    submitTimer.current = setTimeout(() => {
-      submitTimer.current = null;
+    if (!selectedPet || !selectedService || !selectedProvider) return;
 
-      try {
-        if (selectedPet && selectedOption) {
-          addServiceRequest({
-            petId: selectedPet.id,
-            petName: selectedPet.name,
-            serviceId: selectedOption.id,
-            serviceTitle: selectedService.title,
-            providerName: selectedService.provider.name,
-            date: values.date,
-            time: values.time,
-            notes: values.notes,
-          });
-        }
-        setStatus("submitted");
-      } catch {
-        setStatus("error");
-      }
-    }, SUBMIT_DELAY_MS);
+    const scheduledAt = toScheduledAtISO(values.date, values.time);
+    if (!scheduledAt) {
+      setErrors((current) => ({
+        ...current,
+        date: "Selecciona una fecha válida.",
+        time: "Selecciona una hora válida.",
+      }));
+      return;
+    }
+
+    const trimmedNotes = values.notes.trim();
+    const input = {
+      petId: selectedPet.id,
+      serviceId: selectedService.id,
+      providerId: selectedProvider.id,
+      scheduledAt,
+      ...(trimmedNotes !== "" ? { notes: trimmedNotes } : {}),
+    };
+
+    submittingRef.current = true;
+    setStatus("submitting");
+    setSubmitError(null);
+
+    try {
+      const created = await createServiceRequest(input);
+
+      setCreatedRequest(created);
+      setStatus("submitted");
+    } catch (cause) {
+      setStatus("error");
+      setSubmitError(toErrorMessage(cause));
+    } finally {
+      submittingRef.current = false;
+    }
   };
 
-  useEffect(
-    () => () => {
-      if (submitTimer.current) clearTimeout(submitTimer.current);
-    },
-    []
-  );
-
-  if (!loading && pets.length === 0) {
+  if (!petsLoading && !petsError && pets.length === 0) {
     return <RequestServiceEmpty />;
   }
 
@@ -199,11 +391,23 @@ export default function RequestServiceView() {
       <ServiceRequestForm
         status={status}
         values={formValues}
-        errors={formErrors}
-        petOptions={pets.map((pet) => pet.name)}
-        serviceOptions={serviceOptions.map((option) => option.label)}
+        errors={errors}
+        petOptions={petOptions}
+        serviceOptions={serviceOptions}
+        providerOptions={providerOptions}
         selectedPet={selectedPet}
-        selectedServiceDescription={selectedService.description}
+        selectedService={selectedService}
+        servicesLoading={servicesLoading}
+        servicesError={servicesError}
+        providersLoading={providersLoading}
+        providersError={providersError}
+        petsLoading={petsLoading}
+        petsError={petsError}
+        submitError={submitError}
+        createdRequestId={createdRequest?.id}
+        onRetryServices={retryServices}
+        onRetryProviders={retryProviders}
+        onRetryPets={() => void reloadPets()}
         onChange={handleChange}
       />
 
@@ -212,7 +416,10 @@ export default function RequestServiceView() {
           status={status}
           pet={selectedPet}
           service={selectedService}
+          provider={selectedProvider}
           dateTimeLabel={dateTimeLabel}
+          submitDisabled={submitDisabled}
+          createdRequestId={createdRequest?.id}
         />
         <RequestNextSteps />
       </div>

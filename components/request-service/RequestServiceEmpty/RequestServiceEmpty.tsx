@@ -1,7 +1,7 @@
 import Button from "@/components/ui/Button";
 
 /**
- * Estado de Solicitar Servicio cuando la colección local no tiene mascotas.
+ * Estado de Solicitar Servicio cuando `GET /api/pets` no devuelve mascotas.
  *
  * Reutiliza la ilustración del estado vacío de My Pets y el `Button` del kit.
  * Orienta al usuario a registrar una mascota; no crea una mascota ficticia ni
