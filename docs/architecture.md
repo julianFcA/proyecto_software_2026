@@ -106,11 +106,11 @@ analisis_dise-o_sistema_2026/
 │   └── services.json         # Dataset local del catálogo de servicios (única fuente de datos)
 ├── lib/
 │   ├── cn.ts                 # unión de clases Tailwind
-│   ├── pets.ts               # modelo único `Pet` + formateadores de edad/registro
-│   ├── use-pets.ts           # store externo de mascotas (`useSyncExternalStore`)
+│   ├── pets.ts               # modelo `Pet` del cliente + formateadores de edad/registro
+│   ├── pets-api.ts           # cliente de `/api/pets` (listar, crear, editar, eliminar)
+│   ├── use-pets.ts           # hook `usePets` (carga de mascotas desde la API)
 │   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
 │   ├── storage/
-│   │   ├── pets.ts           # CRUD de mascotas en `localStorage`
 │   │   └── service-requests.ts # CRUD preparado de solicitudes en `localStorage`
 │   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
 ├── docs/                     # Documentación técnica (fuente canónica)
@@ -189,17 +189,17 @@ Los bloques son Server Components sin estado: los datos son estáticos de refere
 
 | Componente | Props | Comportamiento |
 |---|---|---|
-| `MyPetsView` | — | Client Component: límite de composición de la página. Lee la colección con `usePets`, mantiene una única instancia de `AddPetModal` para crear/editar, conecta eliminar y decide qué bloques se muestran (`pets.length > 0`) |
+| `MyPetsView` | — | Client Component: límite de composición de la página. Carga las mascotas con `usePets` (`GET /api/pets`), mantiene una única instancia de `AddPetModal` para crear/editar, conecta eliminar con `DELETE /api/pets/[id]` y decide qué bloques se muestran (`pets.length > 0`). Gestiona carga inicial, error de carga, error de eliminación y el `deleting` de cada tarjeta |
 | `MyPetsHeader` | `onAddPet` | `<h1>` "Mis Mascotas", descripción y CTA "Agregar Mascota" que abre el modal compartido |
-| `AddPetModal` | `open`, `onClose`, `pet?` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie, raza dependiente de la especie, edad, peso y dropzone de foto opcional (JPG/PNG hasta 5 MB). La foto se convierte a data URL base64 al elegirla y las imágenes grandes se reducen/recomprimen antes de persistir. Valida en cliente, cierra con X/Cancelar/Escape (limpiando el formulario) y persiste con `createPet`/`updatePet`; sin API ni backend |
+| `AddPetModal` | `open`, `onClose`, `pet?`, `onSaved` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie (Canino/Felino/Otra, alineada con `PET_SPECIES`), raza dependiente de la especie, edad y peso. La edad se envía como `birthDate`. Valida en cliente, evita doble envío, cierra con X/Cancelar/Escape (limpiando el formulario) y llama a `POST /api/pets` o `PATCH /api/pets/[id]`; `onSaved` refresca la lista. El bloque de fotografía se mantiene informativo (sin selector ni persistencia de imágenes) hasta la integración con Cloudinary |
 | `MyPetsStats` | `petCount` | Tres cards KPI: total de mascotas dinámico, solicitudes activas y próxima cita (datos de referencia). Solo se renderiza cuando hay mascotas |
 | `PetList` | `pets`, `onAddPet`, `onEditPet`, `onDeletePet` | Encabezado con contador real y `EmptyPetsState` o cuadrícula 1 / 2 / 3 columnas de `PetCard` |
 | `EmptyPetsState` | `onAddPet` | Estado vacío centrado con `dog_cat.svg` decorativo, título, descripción y CTA "Agregar mi primera mascota" que abre el modal compartido |
-| `PetCard` | `pet: Pet`, `onEdit?`, `onDelete?` | Foto (`next/image`, data URL sin optimizar) con `Badge` de especie, estado de salud, raza/edad, registro y acciones Editar/Eliminar conectadas a la colección local |
+| `PetCard` | `pet: Pet`, `onEdit?`, `onDelete?`, `deleting?` | Foto (`photoUrl` con `next/image`), `Badge` de especie, estado activo, raza/edad derivada de `birthDate`, fecha de registro (`createdAt`) y acciones Editar/Eliminar conectadas a la API. `deleting` bloquea las acciones de la tarjeta mientras el soft delete está en curso |
 | `UpcomingRequest` | — | Próxima solicitud con fecha, estado y enlace "Ver solicitud" (dato de referencia; pendiente de leer `serviceRequests`) |
 | `PetWellbeingCard` | — | Bloque destacado en `--color-chip` con consejo de bienestar |
 
-Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `AddPetModal` son Client Components: la interactividad y la colección viven en el navegador. La página sigue siendo un Server Component que solo compone `MyPetsView` y declara `metadata`. Los datos de mascotas provienen exclusivamente de `localStorage` (`petcare.pets.v1`) mediante `lib/storage/pets.ts`; la primera visita no inserta mascotas de ejemplo. Con la colección vacía se ocultan las KPI, la próxima solicitud y el bloque de bienestar, y se muestra el estado vacío.
+Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `AddPetModal` son Client Components: la interactividad y las peticiones a la API viven en el navegador. La página sigue siendo un Server Component que solo compone `MyPetsView` y declara `metadata`. Los datos de mascotas provienen exclusivamente de `/api/pets` (MongoDB, `ownerId` desde la sesión HTTP-only) mediante `lib/pets-api.ts` y `lib/use-pets.ts`; no se usa `localStorage` para mascotas. Con la lista vacía se ocultan las KPI, la próxima solicitud y el bloque de bienestar, y se muestra el estado vacío; la carga inicial y el error de carga tienen estados propios. La eliminación es lógica: el servidor marca `active: false` y `deletedAt`.
 
 ### Bloques de Solicitar Servicio (`/services/request`)
 
@@ -218,10 +218,9 @@ La página es un Server Component que compone el encabezado y envuelve `RequestS
 
 | Módulo | Clave | Operaciones |
 |---|---|---|
-| `lib/storage/pets.ts` | `petcare.pets.v1` | `getPets`, `savePets`, `createPet`, `updatePet`, `deletePet`; valida la forma de cada registro, genera `id` con `crypto.randomUUID()` y emite `petcare:pets-changed` |
 | `lib/storage/service-requests.ts` | `petcare.serviceRequests.v1` | `getServiceRequests`, `saveServiceRequests`, `addServiceRequest`, `updateServiceRequestStatus`, `deleteServiceRequest`; emite `petcare:service-requests-changed` |
 
-`lib/use-pets.ts` expone `usePets()` sobre `useSyncExternalStore`: el servidor devuelve la colección vacía, el cliente lee `localStorage` al suscribirse y las vistas se actualizan con el evento interno o con `storage` entre pestañas. `hydrated` distingue "aún no se leyó" de "no hay mascotas". Ninguna operación accede a `localStorage` durante el render del servidor.
+Las mascotas ya no se guardan en `localStorage`: `lib/pets-api.ts` consume `/api/pets` (la cookie HTTP-only identifica al propietario) y `lib/use-pets.ts` expone `usePets()` con `{ pets, loading, error, reload }`. `loading` cubre solo la carga inicial y `reload` refresca la lista después de cada mutación. Las solicitudes del formulario de servicio siguen usando `localStorage` (funcionalidad distinta).
 
 ### Bloques del Historial de Solicitudes (`/requests`)
 
@@ -284,7 +283,7 @@ La ruta conserva el nombre de segmento `[id]` de `/providers/[id]` y muestra la 
 
 ## 4. Interactividad requerida (frontend, sin backend)
 
-Alcance aprobado: **comportamiento en cliente, sin backend, autenticación ni APIs**. La única persistencia permitida es `localStorage` (mascotas y solicitudes), centralizada en `lib/storage/`.
+Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de interacciones sigue resuelto en cliente; la única persistencia local es `localStorage` para solicitudes (`lib/storage/service-requests.ts`).
 
 | Elemento | Interacción |
 |---|---|
@@ -292,7 +291,7 @@ Alcance aprobado: **comportamiento en cliente, sin backend, autenticación ni AP
 | QuickSearch | Selección única de Tag; 3 campos editables (servicio, ubicación, fecha); validación al "Buscar" |
 | Categories cards | Hover clicable; click selecciona el Tag equivalente en QuickSearch |
 | Services favoritos | Toggle corazón (estado normal ↔ guardado) |
-| Mis Mascotas | Crear, editar y eliminar mascotas contra `localStorage`; validación en cliente; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
+| Mis Mascotas | Crear, editar y eliminar mascotas contra `/api/pets`; validación en cliente; carga y errores con estado propio; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
 | Solicitar Servicio | Mascota y servicio desde la colección local y el JSON; validación de fecha/hora; envío simulado que persiste la solicitud en `localStorage`; estado sin mascotas con CTA |
 | Historial de solicitudes | Búsqueda y filtros de estado/fecha aplicados en cliente sobre el historial; estado sin resultados y resumen de paginación dinámico |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
@@ -304,7 +303,7 @@ Estado compartido entre secciones (p. ej. categoría seleccionada desde Categori
 
 - El copy de las secciones vive **dentro de cada componente de sección** (landing page estática de una sola página). Si un listado se repite o crece (categorías, servicios, testimonios), extraer a un array local tipado dentro del archivo de la sección (p. ej. `const SERVICES: Service[] = [...]`).
 - No crear capa de datos ni fetch: el catálogo de servicios es estático (`data/services.json`).
-- Las mascotas y solicitudes son datos del usuario y viven en `localStorage` a través de `lib/storage/`; `lib/pets.ts` es el único modelo `Pet` y `lib/use-pets.ts` la única fuente reactiva para las vistas cliente. `data/pets.json` queda como semilla histórica sin uso.
+- Las mascotas son datos del usuario y viven en MongoDB detrás de `/api/pets`: `lib/pets.ts` es el modelo `Pet` del cliente, `lib/pets-api.ts` el cliente HTTP y `lib/use-pets.ts` la única fuente reactiva. Las solicitudes del formulario siguen en `localStorage`. `data/pets.json` queda como semilla histórica sin uso.
 
 ## 6. Restricciones
 

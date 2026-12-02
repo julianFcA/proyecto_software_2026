@@ -49,7 +49,11 @@ export default function ServiceRequestSummary({
           <div className="flex flex-col gap-1">
             <dt className="text-note text-secondary">Mascota</dt>
             <dd className="text-control-sm font-bold text-body">
-              {pet ? `${pet.name} · ${pet.breed}` : "Sin seleccionar"}
+              {pet
+                ? pet.breed
+                  ? `${pet.name} · ${pet.breed}`
+                  : pet.name
+                : "Sin seleccionar"}
             </dd>
           </div>
 

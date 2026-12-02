@@ -24,8 +24,9 @@ const SUBMIT_DELAY_MS = 900;
  * + "¿Qué pasa después?" (derecha) dentro de un único `<form>`, para que el
  * botón del resumen sea el `submit` y el resumen se actualice con cada cambio.
  *
- * Fuentes de datos: mascotas de la colección local (`localStorage` vía
- * `usePets`) y catálogo de servicios del JSON existente (vía `lib/services.ts`).
+ * Fuentes de datos: mascotas del usuario autenticado (`usePets` →
+ * `GET /api/pets`) y catálogo de servicios del JSON existente (vía
+ * `lib/services.ts`).
  * El servicio puede llegar por `?service=<id>` desde `/services`; si no, se
  * parte del primero del catálogo. Si no hay mascotas registradas se muestra un
  * estado que dirige a `/my-pets`, sin inventar datos.
@@ -33,7 +34,7 @@ const SUBMIT_DELAY_MS = 900;
 export default function RequestServiceView() {
   const searchParams = useSearchParams();
   const requestedServiceId = searchParams.get("service");
-  const { pets, hydrated } = usePets();
+  const { pets, loading } = usePets();
 
   /* Etiqueta única por servicio: el `Select` trabaja con strings, así que los
      títulos repetidos se desambiguan con la ciudad (mismo dataset). */
@@ -64,7 +65,7 @@ export default function RequestServiceView() {
       services[0].title;
 
     return {
-      /* Se resuelve después de hidratar la colección local. */
+      /* Se resuelve después de cargar las mascotas desde la API. */
       petName: "",
       serviceLabel: initialService,
       date: "",
@@ -184,7 +185,7 @@ export default function RequestServiceView() {
     []
   );
 
-  if (hydrated && pets.length === 0) {
+  if (!loading && pets.length === 0) {
     return <RequestServiceEmpty />;
   }
 

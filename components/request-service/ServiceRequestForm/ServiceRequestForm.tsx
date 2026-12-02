@@ -35,7 +35,7 @@ export interface ServiceRequestFormProps {
   status: RequestFormStatus;
   values: ServiceRequestValues;
   errors: ServiceRequestErrors;
-  /** Nombres de mascota disponibles en la colección local. */
+  /** Nombres de mascota disponibles (mascotas del usuario autenticado). */
   petOptions: readonly string[];
   /** Etiquetas únicas de servicio (`data/services.json`). */
   serviceOptions: readonly string[];
@@ -129,14 +129,18 @@ export default function ServiceRequestForm({
 
           {selectedPet ? (
             <div className="flex items-center gap-3 rounded-card border border-border bg-surface-muted p-3">
-              {selectedPet.photo ? (
+              {selectedPet.photoUrl ? (
                 <Image
-                  src={selectedPet.photo}
-                  alt={`${selectedPet.name}, ${selectedPet.breed}`}
+                  src={selectedPet.photoUrl}
+                  alt={
+                    selectedPet.breed
+                      ? `${selectedPet.name}, ${selectedPet.breed}`
+                      : selectedPet.name
+                  }
                   width={96}
                   height={96}
                   sizes="48px"
-                  unoptimized={selectedPet.photo.startsWith("data:")}
+                  unoptimized={!selectedPet.photoUrl.startsWith("/")}
                   className="size-12 shrink-0 rounded-full object-cover"
                 />
               ) : (
