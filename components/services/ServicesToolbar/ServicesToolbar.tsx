@@ -2,12 +2,15 @@
 
 import Select from "@/components/ui/Select";
 import X from "@/components/icons/x";
-import { SORT_OPTIONS, type ServiceSort } from "@/lib/services";
+import {
+  CATALOG_SORT_OPTIONS,
+  type CatalogServiceSort,
+} from "@/components/services/catalog";
 
 export interface ServicesToolbarProps {
   resultCount: number;
-  sort: ServiceSort;
-  onSortChange: (sort: ServiceSort) => void;
+  sort: CatalogServiceSort;
+  onSortChange: (sort: CatalogServiceSort) => void;
   /** Término de búsqueda activo (llega desde el Navbar vía `?q=`). */
   query: string;
   onClearQuery: () => void;
@@ -25,9 +28,10 @@ export default function ServicesToolbar({
   query,
   onClearQuery,
 }: ServicesToolbarProps) {
-  const sortLabels = SORT_OPTIONS.map((option) => option.label);
+  const sortLabels = CATALOG_SORT_OPTIONS.map((option) => option.label);
   const sortValue =
-    SORT_OPTIONS.find((option) => option.value === sort)?.label ?? sortLabels[0];
+    CATALOG_SORT_OPTIONS.find((option) => option.value === sort)?.label ??
+    sortLabels[0];
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -61,7 +65,9 @@ export default function ServicesToolbar({
           options={sortLabels}
           value={sortValue}
           onChange={(label) => {
-            const option = SORT_OPTIONS.find((item) => item.label === label);
+            const option = CATALOG_SORT_OPTIONS.find(
+              (item) => item.label === label
+            );
             if (option) onSortChange(option.value);
           }}
           className="w-full sm:w-64"

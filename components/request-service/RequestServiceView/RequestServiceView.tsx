@@ -47,10 +47,19 @@ function toErrorMessage(cause: unknown): string {
  * de `GET /api/services`, proveedores de `GET /api/providers?serviceId=...` y
  * creación con `POST /api/service-requests`. El formulario solo maneja IDs de
  * MongoDB; los nombres se usan exclusivamente como etiquetas.
+ *
+ * Preselección por URL: `?serviceId=&providerId=` transporta las decisiones
+ * previas del catálogo/detalle. Ambos parámetros son solo un estado inicial
+ * de la UI: se aplican únicamente si son ObjectIds presentes en los catálogos
+ * activos (lo que también verifica que el proveedor ofrece el servicio) y si
+ * el usuario aún no eligió; el POST siempre envía los IDs del estado ya
+ * validado y el backend revalida todo. Sin parámetros, la página funciona como
+ * ruta de entrada directa con selección manual.
  */
 export default function RequestServiceView() {
   const searchParams = useSearchParams();
-  const requestedServiceId = searchParams.get("service");
+  const requestedServiceId = searchParams.get("serviceId");
+  const requestedProviderId = searchParams.get("providerId");
   const {
     pets,
     loading: petsLoading,
@@ -91,7 +100,7 @@ export default function RequestServiceView() {
 
   /* Catálogo de servicios: carga inicial y reintento explícito. Los estados de
      carga se activan en el manejador del reintento, no en el cuerpo del
-     efecto. `?service=` solo se aplica si es un ObjectId presente en el
+     efecto. `?serviceId=` solo se aplica si es un ObjectId presente en el
      catálogo y el usuario aún no eligió un servicio. */
   useEffect(() => {
     const controller = new AbortController();
@@ -132,7 +141,11 @@ export default function RequestServiceView() {
 
   /* Proveedores del servicio seleccionado; una nueva selección cancela la
      petición anterior. Los estados de carga y el proveedor anterior se
-     limpian en `handleChange`/`retryProviders`. */
+     limpian en `handleChange`/`retryProviders`.
+     Preselección: `?providerId=` solo se aplica mientras el servicio siga
+     siendo el de la URL y el proveedor pertenezca a la lista (un proveedor
+     inactivo, con relación desactivada o de otro servicio se ignora). Si no
+     aplica, se conserva la auto-selección cuando hay un único proveedor. */
   useEffect(() => {
     const serviceId = values.serviceId;
 
@@ -146,12 +159,23 @@ export default function RequestServiceView() {
 
         setProviders(list);
 
-        if (list.length === 1) {
-          const [provider] = list;
+        const urlProviderId =
+          requestedProviderId !== null && serviceId === requestedServiceId
+            ? requestedProviderId
+            : null;
 
+        const preselectedProviderId =
+          urlProviderId !== null &&
+          list.some((provider) => provider.id === urlProviderId)
+            ? urlProviderId
+            : list.length === 1
+              ? list[0].id
+              : null;
+
+        if (preselectedProviderId !== null) {
           setValues((current) =>
             current.serviceId === serviceId && current.providerId === ""
-              ? { ...current, providerId: provider.id }
+              ? { ...current, providerId: preselectedProviderId }
               : current
           );
         }
@@ -166,7 +190,7 @@ export default function RequestServiceView() {
       });
 
     return () => controller.abort();
-  }, [values.serviceId, providersAttempt]);
+  }, [values.serviceId, providersAttempt, requestedServiceId, requestedProviderId]);
 
   const retryServices = () => {
     setServices([]);

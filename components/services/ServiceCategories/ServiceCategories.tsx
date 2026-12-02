@@ -8,23 +8,22 @@ import HouseHeart from "@/components/icons/house-heart";
 import PawPrint from "@/components/icons/paw-print";
 import Scissors from "@/components/icons/scissors";
 import Stethoscope from "@/components/icons/stethoscope";
-import {
-  ALL_CATEGORIES,
-  SERVICE_CATEGORIES,
-  type ServiceCategory,
-} from "@/lib/services";
+import { ALL_CATEGORIES } from "@/components/services/catalog";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
 export interface ServiceCategoriesProps {
+  /** Categorías presentes en el catálogo real (derivadas de `GET /api/services`). */
+  categories: readonly string[];
   /** `ALL_CATEGORIES` o la categoría activa. */
   value: string;
   onChange: (category: string) => void;
 }
 
 /* Mismo mapa de iconos que la sección de Categorías del Home
-   (`components/landing/CategoriesSection`), para mantener la iconografía. */
-const CATEGORY_ICONS: Record<ServiceCategory, IconComponent> = {
+   (`components/landing/CategoriesSection`), para mantener la iconografía. Una
+   categoría fuera del mapa usa la huella como icono neutro. */
+const CATEGORY_ICONS: Record<string, IconComponent> = {
   Veterinaria: Stethoscope,
   Peluquería: Scissors,
   Paseo: Footprints,
@@ -38,15 +37,6 @@ interface CategoryOption {
   icon: IconComponent;
 }
 
-const CATEGORY_OPTIONS: readonly CategoryOption[] = [
-  { value: ALL_CATEGORIES, label: "Todos los servicios", icon: PawPrint },
-  ...SERVICE_CATEGORIES.map((category) => ({
-    value: category,
-    label: category,
-    icon: CATEGORY_ICONS[category],
-  })),
-];
-
 /**
  * Navegación horizontal de categorías: filtra el catálogo por
  * `service.category` y comparte estado con el filtro de categoría del sidebar.
@@ -57,16 +47,26 @@ const CATEGORY_OPTIONS: readonly CategoryOption[] = [
  * página (docs/responsive.md).
  */
 export default function ServiceCategories({
+  categories,
   value,
   onChange,
 }: ServiceCategoriesProps) {
+  const options: readonly CategoryOption[] = [
+    { value: ALL_CATEGORIES, label: "Todos los servicios", icon: PawPrint },
+    ...categories.map((category) => ({
+      value: category,
+      label: category,
+      icon: CATEGORY_ICONS[category] ?? PawPrint,
+    })),
+  ];
+
   return (
     <nav
       aria-label="Categorías de servicios"
       className="rounded-card-lg border border-border bg-surface p-2 shadow-card"
     >
       <ul className="flex items-center gap-2 overflow-x-auto xl:justify-between">
-        {CATEGORY_OPTIONS.map(({ value: optionValue, label, icon: Icon }) => (
+        {options.map(({ value: optionValue, label, icon: Icon }) => (
           <li key={optionValue} className="shrink-0">
             <Tag
               selected={value === optionValue}

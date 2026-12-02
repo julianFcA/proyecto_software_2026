@@ -1,24 +1,45 @@
+"use client";
+
+import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Clock3 from "@/components/icons/clock-3";
-import MapPin from "@/components/icons/map-pin";
 import ShieldCheck from "@/components/icons/shield-check";
-import Star from "@/components/icons/star";
-import ServiceProviderCard from "@/components/services/ServiceProviderCard/ServiceProviderCard";
+import ServiceProviders from "@/components/services/ServiceProviders/ServiceProviders";
 import ServiceAvailability from "@/components/services/ServiceAvailability/ServiceAvailability";
-import { formatServiceDuration, type Service } from "@/lib/services";
+import { formatCatalogDuration } from "@/components/services/catalog";
+import type {
+  ProviderCatalogItem,
+  ServiceCatalogItem,
+} from "@/lib/service-requests-api";
 
 export interface ServiceInfoProps {
-  service: Service;
+  service: ServiceCatalogItem;
+  /** Proveedores activos que ofrecen el servicio. */
+  providers: readonly ProviderCatalogItem[];
 }
 
 /**
- * Columna derecha del detalle: categoría, título, valoración, descripción
- * larga, información rápida (duración y ciudad), proveedor, disponibilidad y
- * CTA hacia Solicitar Servicio con el servicio en el flujo (`?service=`).
+ * Columna derecha del detalle (catálogo real): categoría, título, descripción
+ * larga, duración, proveedores del servicio y CTA hacia Solicitar Servicio.
+ *
+ * El CTA transporta la selección completa por URL:
+ * `/services/request?serviceId=<ObjectId>&providerId=<ObjectId>`, de modo que
+ * el formulario recibe el servicio y el proveedor ya elegidos. Sin proveedor
+ * elegido (0 disponibles o varios sin selección) el botón queda deshabilitado.
  */
-export default function ServiceInfo({ service }: ServiceInfoProps) {
-  const duration = formatServiceDuration(service.description);
-  const rating = service.rating.toString().replace(".", ",");
+export default function ServiceInfo({ service, providers }: ServiceInfoProps) {
+  /* Un único proveedor queda seleccionado de entrada; con varios, la selección
+     es explícita y con ninguno no hay selección posible. */
+  const [providerId, setProviderId] = useState(() =>
+    providers.length === 1 ? providers[0].id : ""
+  );
+
+  const selectedProvider = providers.find(
+    (provider) => provider.id === providerId
+  );
+  const requestHref = selectedProvider
+    ? `/services/request?serviceId=${service.id}&providerId=${selectedProvider.id}`
+    : null;
 
   return (
     <section
@@ -35,49 +56,35 @@ export default function ServiceInfo({ service }: ServiceInfoProps) {
           id="service-detail-title"
           className="text-h2 font-bold text-primary-500"
         >
-          {service.title}
+          {service.name}
         </h1>
 
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Star
-            aria-hidden="true"
-            className="size-4 shrink-0 fill-accent text-accent"
-          />
-          <span className="text-control-sm font-bold text-body">{rating}</span>
-          <span className="text-support text-secondary">
-            {service.reviewCount} reseñas verificadas
-          </span>
-        </p>
-
-        <p className="text-description text-secondary">{service.details}</p>
+        <p className="text-description text-secondary">{service.description}</p>
       </div>
 
-      <ul className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        {duration ? (
+      {service.durationMinutes !== undefined ? (
+        <ul className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <li className="flex items-center gap-1.5 text-note text-secondary">
             <Clock3
               aria-hidden="true"
               className="size-4 shrink-0 text-primary-600"
             />
-            {duration}
+            {formatCatalogDuration(service.durationMinutes)}
           </li>
-        ) : null}
+        </ul>
+      ) : null}
 
-        <li className="flex items-center gap-1.5 text-note text-secondary">
-          <MapPin
-            aria-hidden="true"
-            className="size-4 shrink-0 text-primary-600"
-          />
-          {service.location}
-        </li>
-      </ul>
-
-      <ServiceProviderCard provider={service.provider} />
+      <ServiceProviders
+        providers={providers}
+        selectedProviderId={providerId}
+        onSelect={setProviderId}
+      />
 
       <ServiceAvailability />
 
       <Button
-        href={`/services/request?service=${service.id}`}
+        href={requestHref ?? undefined}
+        state={requestHref ? "default" : "disabled"}
         label="Solicitar Servicio"
         className="w-full justify-center"
       />

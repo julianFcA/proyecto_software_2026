@@ -14,7 +14,8 @@ export const metadata: Metadata = {
  * Solo composición: el shell (Aside + Navbar + main) lo aporta `AppLayout`
  * (`app/(app)/layout.tsx`) y la lógica vive en `components/request-service/`.
  * El límite de `Suspense` es necesario porque `RequestServiceView` lee
- * `?service=` con `useSearchParams` (Next 16 + Cache Components).
+ * `?serviceId=`/`?providerId=` con `useSearchParams` (Next 16 + Cache
+ * Components).
  */
 export default function RequestServicePage() {
   return (

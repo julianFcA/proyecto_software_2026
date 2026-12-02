@@ -10,10 +10,11 @@ export const metadata: Metadata = {
 
 /**
  * Catálogo de servicios de la aplicación autenticada (`/services`): encabezado,
- * categorías, filtros, grid, ordenamiento y paginación sobre `data/services.json`.
+ * categorías, filtros, grid, ordenamiento y paginación sobre el catálogo real
+ * de MongoDB (`GET /api/services`).
  *
  * Solo composición: el shell (Aside + Navbar + main) lo aporta `AppLayout`
- * (`app/(app)/layout.tsx`) y la lógica de filtrado vive en
+ * (`app/(app)/layout.tsx`) y la lógica de carga y filtrado vive en
  * `components/services/`. El límite de `Suspense` es necesario porque
  * `ServicesExplorer` lee `?q=` con `useSearchParams` (Next 16 + Cache
  * Components).

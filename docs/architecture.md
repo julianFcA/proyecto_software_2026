@@ -111,7 +111,7 @@ analisis_dise-o_sistema_2026/
 │   ├── illustrations/hero/   # SVGs que componen la ilustración del Hero (atmosphere, woman, man, …)
 │   └── images/               # Raster: fotos de servicios, "Sobre Nosotros" y mascotas (`pets/`)
 ├── data/
-│   └── services.json         # Dataset local del catálogo público de `/services`
+│   └── services.json         # LEGACY: catálogo local de la fase estática (sin consumidores; `/services` usa `GET /api/services`)
 ├── lib/
 │   ├── cn.ts                 # unión de clases Tailwind
 │   ├── pets.ts               # modelo `Pet` del cliente + formateadores de edad/registro
@@ -124,7 +124,7 @@ analisis_dise-o_sistema_2026/
 │   ├── service-requests-api.ts # cliente de catálogo, listado, detalle, creación y actualización de solicitudes
 │   ├── storage/
 │   │   └── service-requests.ts # CRUD heredado de solicitudes en `localStorage` (sin uso en creación)
-│   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
+│   └── services.ts           # LEGACY: catálogo local + filtros de la fase estática (sin consumidores tras la migración a MongoDB)
 ├── docs/                     # Documentación técnica (fuente canónica)
 │   ├── design-system.md
 │   ├── figma-reference.md
@@ -193,7 +193,7 @@ analisis_dise-o_sistema_2026/
 | `WeeklyTip` | — | Bloque destacado en `--color-accent-soft` |
 | `DashboardSectionHeader` | `eyebrow`, `title`, `action?` | Encabezado reutilizable de las tarjetas (Bold 12 uppercase + Bold 22 + acción) |
 
-`DashboardHeader`, `DashboardHero`, `UpcomingAppointment`, `RecommendedServices`, `WeeklyTip` y `DashboardSectionHeader` son Server Components. `DashboardStats` y `MyPets` son Client Components que leen `/api/pets` con `usePets` (la sesión HTTP-only identifica al propietario). La página obtiene el usuario con `getCurrentUser()` —compartido con el layout privado mediante `cache()`— y solo pasa su nombre al saludo; no hay otra fuente de identidad. `RecommendedServices` sigue siendo un catálogo de referencia porque `Service`/`Provider` aún no tienen API, y las citas y solicitudes activas no se muestran con datos inventados.
+`DashboardHeader`, `DashboardHero`, `UpcomingAppointment`, `RecommendedServices`, `WeeklyTip` y `DashboardSectionHeader` son Server Components. `DashboardStats` y `MyPets` son Client Components que leen `/api/pets` con `usePets` (la sesión HTTP-only identifica al propietario). La página obtiene el usuario con `getCurrentUser()` —compartido con el layout privado mediante `cache()`— y solo pasa su nombre al saludo; no hay otra fuente de identidad. `RecommendedServices` sigue siendo un catálogo de referencia porque el dashboard aún no consume `GET /api/services` (la lectura del catálogo real vive en `/services`), y las citas y solicitudes activas no se muestran con datos inventados.
 
 | `AppLayout` | `user: PublicUser`, `children?` | Shell de la app autenticada: `Aside` oscuro de 256px (`md`+, sticky a toda altura), `NavBar` superior a la derecha y `<main>` con el contenido de la ruta. Recibe el usuario autenticado desde `app/(app)/layout.tsx` y lo muestra en el bloque de perfil (avatar, nombre y rol) y en el `NavBar`; el perfil abre un menú con el correo y «Cerrar sesión». En mobile el Aside se oculta (sin drawer definido todavía). El item activo se deriva de `usePathname()` según el `href` de cada ruta |
 
@@ -218,13 +218,17 @@ Solo `MyPetsView`, `MyPetsHeader`, `EmptyPetsState`, `PetList`, `PetCard` y `Add
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `RequestServiceHeader` | — | Antetítulo, `<h1>` y descripción de la ruta |
-| `RequestServiceView` | — | Client Component: carga mascotas (`usePets`), servicios (`GET /api/services`) y proveedores (`GET /api/providers?serviceId=`); identifica cada selección por `id`, valida fecha/hora, combina ambas en `scheduledAt` y crea la solicitud con `POST /api/service-requests` mediante `lib/service-requests-api.ts`. Conserva el ID de la solicitud creada y muestra `RequestServiceEmpty` cuando no hay mascotas |
+| `RequestServiceView` | — | Client Component: carga mascotas (`usePets`), servicios (`GET /api/services`) y proveedores (`GET /api/providers?serviceId=`); identifica cada selección por `id`, valida fecha/hora, combina ambas en `scheduledAt` y crea la solicitud con `POST /api/service-requests` mediante `lib/service-requests-api.ts`. Preselecciona por URL `?serviceId=&providerId=` cuando ambos son ObjectIds presentes en los catálogos activos (el proveedor, además, debe estar en la lista del servicio; si no, se ignora en silencio y aplica la auto-selección de proveedor único). Conserva el ID de la solicitud creada y muestra `RequestServiceEmpty` cuando no hay mascotas |
 | `ServiceRequestForm` | `status`, `values`, `errors`, `petOptions`, `serviceOptions`, `providerOptions`, `selectedPet`, `selectedService`, estados de carga/error y reintentos, `onChange` | Campos de mascota, servicio, proveedor, fecha, hora y notas; selectores por ID con estados de carga, error y sin proveedores; ficha de la mascota con foto o chip de pata |
 | `ServiceRequestSummary` | `status`, `pet?`, `service?`, `provider?`, `dateTimeLabel`, `submitDisabled`, `createdRequestId?` | Resumen con nombre, duración y precio del servicio y nombre/ciudad/dirección/rating del proveedor; botón `submit` con estados loading/enviado y enlace a `/requests` tras el éxito |
 | `RequestServiceEmpty` | — | Estado sin mascotas con `dog_cat.svg` y `Button href="/my-pets"`; no inventa datos |
 | `RequestNextSteps` | — | Bloque informativo "¿Qué pasa después?" |
 
-La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor. `?service=` se aplica únicamente cuando es un ObjectId presente en el catálogo cargado. El historial de `/requests` consume `GET /api/service-requests` y resuelve sus referencias con los mismos catálogos y `usePets()`; el detalle `/requests/[id]` consume `GET /api/service-requests/[id]` y reutiliza las mismas fuentes.
+La página es un Server Component que compone el encabezado y envuelve `RequestServiceView` en `Suspense` (requerido por `useSearchParams`). El formulario consume exclusivamente APIs reales: `GET /api/services`, `GET /api/providers?serviceId=...`, `GET /api/pets` y `POST /api/service-requests`. La UI solo envía `petId`, `serviceId`, `providerId`, `scheduledAt` y `notes`; nunca `userId`, `status`, `_id` ni fechas administradas por el servidor.
+
+Preselección por URL: el CTA del detalle navega a `/services/request?serviceId=<ObjectId>&providerId=<ObjectId>` con las decisiones ya tomadas. Ambos parámetros son solo el estado inicial de la UI —nunca autorización ni persistencia—: se aplican únicamente si son ObjectIds presentes en los catálogos activos cargados y el usuario aún no eligió (`?providerId=` exige además pertenecer a la lista de proveedores del servicio, lo que verifica la relación activa). Cambiar el servicio limpia el proveedor, recarga su lista y auto-selecciona solo cuando hay un proveedor único; sin parámetros la ruta sigue funcionando como entrada directa con selección manual, y los parámetros inválidos se descartan en silencio. El POST siempre envía los IDs del estado ya validado y el backend revalida usuario, mascota, servicio, proveedor y relación.
+
+El historial de `/requests` consume `GET /api/service-requests` y resuelve sus referencias con los mismos catálogos y `usePets()`; el detalle `/requests/[id]` consume `GET /api/service-requests/[id]` y reutiliza las mismas fuentes.
 
 ### Persistencia local (`lib/storage/`)
 
@@ -268,27 +272,28 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `ServicesHeader` | — | `<h1>` de la ruta, antetítulo, descripción y bloque de confianza |
-| `ServiceCategories` | `value`, `onChange` | Tabs de categoría (`Tag`); en mobile/tablet se desplazan horizontalmente |
-| `ServicesFilters` | `filters`, `totalCount`, `categoryCounts`, `locations`, `priceBounds`, `onChange`, `onClear`, `onClose?`, `onApply?`, `className?` | Sidebar propio de Services (no es el Aside global); comunica cambios parciales del estado. `onClose`/`onApply` añaden el cierre y el botón "Aplicar filtros" que solo se pintan por debajo de `xl` |
-| `ServicesToolbar` | `resultCount`, `sort`, `onSortChange`, `query`, `onClearQuery` | Contador dinámico (`aria-live`), término de búsqueda activo y `Select` de orden |
-| `ServiceCard` | `service`, `favorite`, `onToggleFavorite` | Card con `next/image`, `Badge` de categoría, favorito (`aria-label`/`aria-pressed`), proveedor verificado (nombre enlazado a `/providers/[id]` con `providerSlug`), ubicación + distancia, precio/unidad, rating y CTA |
+| `ServiceCategories` | `categories`, `value`, `onChange` | Tabs de categoría (`Tag`) derivados del catálogo cargado (orden de referencia del seed + categorías extra ordenadas); en mobile/tablet se desplazan horizontalmente |
+| `ServicesFilters` | `filters`, `totalCount`, `categoryCounts`, `priceBounds`, `onChange`, `onClear`, `onClose?`, `onApply?`, `className?` | Sidebar propio de Services (no es el Aside global); comunica cambios parciales del estado. Solo expone los filtros con correspondencia en el DTO real: categoría (con conteos) y precio (campos + slider, ocultos si el catálogo no declara precios). Los filtros legacy sin campo en el DTO (disponibilidad, ubicación, distancia, calificación) se retiraron en la migración. `onClose`/`onApply` añaden el cierre y el botón "Aplicar filtros" que solo se pintan por debajo de `xl` |
+| `ServicesToolbar` | `resultCount`, `sort`, `onSortChange`, `query`, `onClearQuery` | Contador dinámico (`aria-live`), término de búsqueda activo y `Select` de orden (Recomendados / Precio asc / Precio desc) |
+| `ServiceCard` | `service`, `favorite`, `onToggleFavorite` | Card del DTO real: `next/image` con `imageUrl` (chip de pata si falta), `Badge` de categoría, favorito (`aria-label`/`aria-pressed`), duración (`durationMinutes`) y precio (`price`, con "Precio no disponible" si el catálogo no lo declara). CTA "Ver Detalles" a `/services/<ObjectId>`. Las filas legacy de proveedor/ubicación/rating se retiraron: el DTO no las expone |
 | `ServicesGrid` | `services`, `favorites`, `onToggleFavorite`, `onClearFilters` | 1 columna → 2 (`sm`) → 3 (`2xl`); delega el estado vacío en `ServicesEmpty` |
 | `ServicesEmpty` | `onClear` | Mensaje de "sin resultados" + "Limpiar filtros" |
 | `ServicesPagination` | `page`, `totalItems`, `onPageChange` | Calcula páginas desde `totalItems`, resumen "Mostrando X–Y de Z" y botones con `aria-current` |
 | `ServicesInfo` | — | Franja informativa inferior (proveedores verificados + nota de precios) |
-| `ServicesExplorer` | — | Client Component: estado de filtros, orden, página y favoritos; compone categorías + grid y resuelve `?q=`. Por debajo de `xl` los filtros se abren como hoja inferior (overlay, deslizamiento, foco, Escape y bloqueo de scroll); el botón de apertura muestra el número de filtros activos y va acompañado de "Limpiar filtros" |
+| `ServicesExplorer` | — | Client Component: carga el catálogo real con `fetchServices()` (`GET /api/services`, `lib/service-requests-api.ts`) con estados de carga y error con reintento, y mantiene el estado de filtros, orden, página y favoritos; compone categorías + grid y resuelve `?q=`. La búsqueda es por nombre; el filtrado y el orden viven en `components/services/catalog.ts`. Por debajo de `xl` los filtros se abren como hoja inferior (overlay, deslizamiento, foco, Escape y bloqueo de scroll); el botón de apertura muestra el número de filtros activos y va acompañado de "Limpiar filtros" |
 
 ### Bloques del detalle de servicio (`/services/[serviceId]`)
 
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `ServiceBreadcrumb` | `serviceTitle` | Ruta Inicio › Servicios › servicio actual (`aria-current="page"` en el último elemento) |
-| `ServiceGallery` | `service` | Client Component: galería de 4 fotos locales; píldora "Cuidado de confianza" y favorito (`aria-pressed`) sobre la foto principal |
-| `ServiceInfo` | `service` | Columna derecha: antetítulo con icono, `<h1>`, rating, descripción, duración/ciudad, proveedor, flexibilidad y CTA a `?service=` |
-| `ServiceProviderCard` | `provider` | Chip de icono, nombre con verificación y enlace "Conocer al proveedor" a `/providers/[slug]` |
+| `ServiceGallery` | `service` | Client Component: galería cuya foto principal es la `imageUrl` real del catálogo (con referencias locales como respaldo, sin duplicar la principal); píldora "Cuidado de confianza" y favorito (`aria-pressed`) sobre la foto principal |
+| `ServiceInfo` | `service`, `providers` | Client Component, columna derecha: antetítulo de categoría, `<h1>`, descripción, duración, selección de proveedor, flexibilidad y CTA "Solicitar Servicio" a `/services/request?serviceId=<ObjectId>&providerId=<ObjectId>` (deshabilitado sin proveedor elegido). Mantiene el `providerId` seleccionado |
+| `ServiceProviders` | `providers`, `selectedProviderId`, `onSelect` | Proveedores reales del servicio (`GET /api/providers?serviceId=` en el server): **0** → "Este servicio no tiene proveedores disponibles actualmente."; **1** → `ServiceProviderCard` seleccionado de entrada; **varios** → `Select` por `provider.id` con ficha del elegido, sin selección arbitraria |
+| `ServiceProviderCard` | `provider`, `title?` | Ficha del proveedor real (`businessName ?? name`, razón social, rating y ciudad · dirección opcionales) y enlace "Conocer al proveedor" a `/providers/[slug]` (ruta aún no migrada). El slug se calcula localmente con el mismo criterio que `providerSlug` para no arrastrar el catálogo legacy al bundle |
 | `ServiceAvailability` | — | Bloque "Flexibilidad para ti" (horario se acuerda tras la solicitud) |
-| `ServiceBenefits` | — | "Todo lo que necesita para estar bien": dos beneficios y nota previa a la visita |
-| `ServiceReview` | — | Reseña de referencia en formato cita con `Avatar` (sin datos de reviews en el dataset) |
+| `ServiceBenefits` | — | "Todo lo que necesita para estar bien": dos beneficios y nota previa a la visita (contenido de presentación, igual que en la fase estática) |
+| `ServiceReview` | — | Reseña de referencia en formato cita con `Avatar` (el catálogo no expone reviews) |
 | `ServiceFooter` | — | Línea legal + enlaces Privacidad / Términos de uso / Ayuda |
 
 `Gallery` (`components/ui/`) admite `badge`/`action` opcionales para superponer contenido en la foto principal y muestra el contador `n/total`.
@@ -305,9 +310,11 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 
 La ruta conserva el nombre de segmento `[id]` de `/providers/[id]` y muestra la página 404 si el `id` no coincide con el `slug` del dataset. Se llega a ella desde la card "Ven a conocernos" (`ProviderLocation`) del detalle del proveedor.
 
-**Fuente de datos**: `data/services.json` (48 registros) vía `lib/services.ts`, que expone los tipos (`Service`, `ServiceFilterState`), las constantes de facetas (`SERVICE_CATEGORIES`, `SERVICE_LOCATIONS`, `SERVICE_PRICE_BOUNDS`, `SERVICE_PAGE_SIZE`…), `filterServices` (búsqueda + filtros combinados), `sortServices` y los formateadores de precio/distancia. El catálogo no usa fetch, backend ni persistencia.
+**Fuente de datos**: catálogo real de MongoDB. `/services` y `/services/[serviceId]` consumen el mismo DTO que el formulario: `GET /api/services` (servicios activos, `id` = ObjectId serializado) mediante `fetchServices()` de `lib/service-requests-api.ts`; el detalle resuelve el servicio server-side con `findActiveServiceById()` y sus proveedores con `findActiveProvidersByServiceId()`, serializando ambos con los DTO de las APIs (`toServiceResponse`/`toProviderResponse`). Un `serviceId` inválido, inexistente o inactivo responde 404; no hay fallback al catálogo legacy y la ruta es dinámica (sin `generateStaticParams`). La lógica de búsqueda/categoría/precio/orden de `/services` vive en `components/services/catalog.ts`.
 
-**Flujo de datos**: `JSON → búsqueda/categoría → filtros del sidebar → ordenamiento → paginación → ServiceCard`. La búsqueda del Navbar (`AppSearchForm`) navega a `/services?q=<término>`; al cambiar cualquier filtro, búsqueda u orden la página vuelve a 1 (se deriva de la clave de la combinación activa, sin efectos).
+**Flujo de datos**: `GET /api/services` → búsqueda por nombre/categoría → precio del sidebar → ordenamiento → paginación → ServiceCard → `/services/<ObjectId>` → selección de proveedor → `/services/request?serviceId=&providerId=`. La búsqueda del Navbar (`AppSearchForm`) navega a `/services?q=<término>`; al cambiar cualquier filtro, búsqueda u orden la página vuelve a 1 (se deriva de la clave de la combinación activa, sin efectos).
+
+**Legacy**: `data/services.json` y `lib/services.ts` quedaron fuera del flujo de `/services`, `/services/[serviceId]` y `/services/request` (fase estática anterior). Se conservan sin consumidores para una limpieza posterior; `/providers/[id]` sigue siendo la página estática de referencia y no se migró en este bloque.
 
 ## 4. Interactividad requerida (frontend, sin backend)
 
@@ -319,9 +326,10 @@ Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de inte
 | QuickSearch | Selección única de Tag; 3 campos editables (servicio, ubicación, fecha); validación al "Buscar" |
 | Categories cards | Hover clicable; click selecciona el Tag equivalente en QuickSearch |
 | Services favoritos | Toggle corazón (estado normal ↔ guardado) |
+| Catálogo de servicios | Servicios activos de `GET /api/services`; búsqueda por nombre, categoría, precio y orden con estados de carga y error con reintento; selección de proveedor explícita en el detalle (0/1/N) con CTA que transporta `?serviceId=&providerId=` |
 | Mis Mascotas | Crear, editar y eliminar mascotas contra `/api/pets`; validación en cliente; carga y errores con estado propio; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
 | Dashboard | Saludo con el nombre de la sesión, conteo de mascotas y lista de mascotas desde `/api/pets`; estados de carga, error con reintento y vacío |
-| Solicitar Servicio | Mascotas, servicios y proveedores desde sus APIs reales; selección por IDs; validación de fecha/hora; `POST /api/service-requests` con estados de carga, error y éxito; estado sin mascotas con CTA |
+| Solicitar Servicio | Mascotas, servicios y proveedores desde sus APIs reales; selección por IDs con preselección opcional por URL (`?serviceId=&providerId=`, validada contra los catálogos activos); validación de fecha/hora; `POST /api/service-requests` con estados de carga, error y éxito; estado sin mascotas con CTA |
 | Historial de solicitudes | Solicitudes reales de `GET /api/service-requests`; carga, error con reintento y vacío; búsqueda y filtros de estado/fecha en cliente; resumen de paginación dinámico; chevron hacia el detalle |
 | Detalle de solicitud | `GET /api/service-requests/[id]` con la sesión HTTP-only; carga, error con reintento y estado no encontrada (id inválido, inexistente o de otro usuario); relaciones resueltas con catálogos y mascotas; `PATCH /api/service-requests/[id]` para confirmar, completar, cancelar (con confirmación), editar fecha/hora (`pending`) y editar notas (`pending`/`confirmed`), con loading, bloqueo de doble envío y recarga del detalle en conflictos de estado |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
@@ -332,7 +340,7 @@ Estado compartido entre secciones (p. ej. categoría seleccionada desde Categori
 ## 5. Datos y contenido
 
 - El copy de las secciones vive **dentro de cada componente de sección** (landing page estática de una sola página). Si un listado se repite o crece (categorías, servicios, testimonios), extraer a un array local tipado dentro del archivo de la sección (p. ej. `const SERVICES: Service[] = [...]`).
-- No crear capa de datos ni fetch: el catálogo de servicios es estático (`data/services.json`).
+- No crear capa de datos adicional: el catálogo de servicios lee `GET /api/services` (MongoDB) con `lib/service-requests-api.ts`, igual que el formulario de solicitudes.
 - Las mascotas son datos del usuario y viven en MongoDB detrás de `/api/pets`: `lib/pets.ts` es el modelo `Pet` del cliente, `lib/pets-api.ts` el cliente HTTP y `lib/use-pets.ts` la única fuente reactiva. Las solicitudes del formulario siguen en `localStorage`. `data/pets.json` queda como semilla histórica sin uso.
 
 ## 6. Restricciones
@@ -404,4 +412,4 @@ El formulario `/services/request` consume el catálogo de MongoDB mediante estos
 | `GET /api/services` | `{ services: ServiceResponse[] }` | Solo servicios con `active: true`. DTO: `id`, `name`, `description`, `category`, `imageUrl?`, `durationMinutes?`, `price?`. No expone `_id`, `active`, `createdAt` ni `updatedAt`. |
 | `GET /api/providers?serviceId=<ObjectId>` | `{ providers: ProviderResponse[] }` | `serviceId` es obligatorio y debe ser un ObjectId válido (`400` si falta o es inválido). Solo devuelve proveedores activos relacionados mediante `providerServices.active` con un servicio activo. Un servicio válido sin proveedores responde `200` con `providers: []`. DTO: `id`, `name`, `businessName?`, `description`, `phone?`, `email?`, `address?`, `city?`, `imageUrl?`, `rating?`, `reviewCount?`; no expone campos internos. |
 
-Ambos Route Handlers delegan la consulta en los repositorios existentes (`findActiveServices()` y `findActiveProvidersByServiceId()`) y usan serialización explícita (`app/api/services/serialization.ts` y `app/api/providers/serialization.ts`). No acceden directamente a MongoDB. `/services/request` ya los consume junto con `GET /api/pets` y `POST /api/service-requests`; `data/services.json` y `localStorage` quedaron fuera del flujo de creación.
+Ambos Route Handlers delegan la consulta en los repositorios existentes (`findActiveServices()` y `findActiveProvidersByServiceId()`) y usan serialización explícita (`app/api/services/serialization.ts` y `app/api/providers/serialization.ts`). No acceden directamente a MongoDB. Los consumen `/services` (catálogo), `/services/[serviceId]` (detalle + proveedores del servicio) y `/services/request` (preselección y selección manual), junto con `GET /api/pets` y `POST /api/service-requests`; `data/services.json` y `localStorage` quedaron fuera del flujo de creación.

@@ -2,34 +2,21 @@
 
 import { useId } from "react";
 import Button from "@/components/ui/Button";
-import Checkbox from "@/components/ui/Checkbox";
-import Select from "@/components/ui/Select";
 import Check from "@/components/icons/check";
 import X from "@/components/icons/x";
 import {
-  ALL_LOCATIONS,
-  AVAILABILITY_OPTIONS,
-  NEARBY_DISTANCE_KM,
-  RATING_OPTIONS,
-  formatPrice,
-  parsePriceInput,
-  type ServiceCategory,
-  type ServiceFilterState,
-} from "@/lib/services";
-
-/** Conteo dinámico por categoría (faceta del sidebar). */
-export interface ServiceCategoryCount {
-  category: ServiceCategory;
-  count: number;
-}
+  formatCatalogPrice,
+  parseCatalogPriceInput,
+  type CatalogCategoryCount,
+  type CatalogFilterState,
+} from "@/components/services/catalog";
 
 export interface ServicesFiltersProps {
-  filters: ServiceFilterState;
+  filters: CatalogFilterState;
   totalCount: number;
-  categoryCounts: readonly ServiceCategoryCount[];
-  locations: readonly string[];
+  categoryCounts: readonly CatalogCategoryCount[];
   priceBounds: { min: number; max: number };
-  onChange: (patch: Partial<ServiceFilterState>) => void;
+  onChange: (patch: Partial<CatalogFilterState>) => void;
   onClear: () => void;
   /** Cierra la hoja inferior (solo se pinta por debajo de `xl`). */
   onClose?: () => void;
@@ -54,16 +41,17 @@ const PRICE_FIELD_CLASSES = [
 /**
  * Sidebar de filtros de Services (no forma parte del Aside global).
  *
- * Todos los filtros se combinan entre sí: el componente solo comunica cambios
- * parciales de `filters`; el filtrado real vive en `lib/services.ts` y el
- * estado en `ServicesExplorer`. Los conteos de categoría y los límites de
- * precio se calculan a partir del dataset.
+ * Solo expone los filtros con correspondencia en el DTO real de
+ * `GET /api/services`: categoría y precio. Los filtros del legacy que usaban
+ * campos que el DTO no declara (disponibilidad, ubicación, distancia,
+ * calificación) se retiraron en la migración del catálogo a MongoDB. El
+ * componente solo comunica cambios parciales de `filters`; el filtrado real
+ * vive en `components/services/catalog.ts` y el estado en `ServicesExplorer`.
  */
 export default function ServicesFilters({
   filters,
   totalCount,
   categoryCounts,
-  locations,
   priceBounds,
   onChange,
   onClear,
@@ -74,20 +62,15 @@ export default function ServicesFilters({
   const categoryLabelId = useId();
   const sliderId = useId();
 
-  const parsedMax = parsePriceInput(filters.priceMax);
+  const parsedMax = parseCatalogPriceInput(filters.priceMax);
   const sliderMax = Math.min(
     Math.max(parsedMax ?? priceBounds.max, priceBounds.min),
     priceBounds.max
   );
 
-  const availabilityValue =
-    AVAILABILITY_OPTIONS.find(
-      (option) => option.value === filters.availability
-    )?.label ?? AVAILABILITY_OPTIONS[0].label;
-
-  const ratingValue =
-    RATING_OPTIONS.find((option) => option.value === filters.minRating)?.label ??
-    RATING_OPTIONS[0].label;
+  /* Sin precios declarados en el catálogo no hay nada que filtrar: la sección
+     no se pinta en lugar de simular un rango. */
+  const hasPriceBounds = priceBounds.max > 0;
 
   return (
     <aside
@@ -175,117 +158,76 @@ export default function ServicesFilters({
         </div>
 
         {/* — Precio ————————————————————————————————————————————— */}
-        <div className={SECTION_CLASSES}>
-          <p className="text-label font-bold text-body">Precio</p>
+        {hasPriceBounds ? (
+          <div className={SECTION_CLASSES}>
+            <p className="text-label font-bold text-body">Precio</p>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-note text-secondary">Precio mínimo</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={priceBounds.max}
-                step={1000}
-                value={filters.priceMin}
-                placeholder={String(priceBounds.min)}
-                onChange={(event) => onChange({ priceMin: event.target.value })}
-                className={PRICE_FIELD_CLASSES}
-              />
-            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-note text-secondary">Precio mínimo</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={priceBounds.max}
+                  step={1000}
+                  value={filters.priceMin}
+                  placeholder={String(priceBounds.min)}
+                  onChange={(event) =>
+                    onChange({ priceMin: event.target.value })
+                  }
+                  className={PRICE_FIELD_CLASSES}
+                />
+              </label>
 
-            <label className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-note text-secondary">Precio máximo</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={priceBounds.max}
-                step={1000}
-                value={filters.priceMax}
-                placeholder={String(priceBounds.max)}
-                onChange={(event) => onChange({ priceMax: event.target.value })}
-                className={PRICE_FIELD_CLASSES}
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div
-              aria-hidden="true"
-              className="flex items-center justify-between gap-2 text-note text-secondary"
-            >
-              <span>Máximo</span>
-              <span className="font-bold text-primary-600">
-                {formatPrice(sliderMax)}
-              </span>
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-note text-secondary">Precio máximo</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={priceBounds.max}
+                  step={1000}
+                  value={filters.priceMax}
+                  placeholder={String(priceBounds.max)}
+                  onChange={(event) =>
+                    onChange({ priceMax: event.target.value })
+                  }
+                  className={PRICE_FIELD_CLASSES}
+                />
+              </label>
             </div>
-            <input
-              id={sliderId}
-              type="range"
-              min={priceBounds.min}
-              max={priceBounds.max}
-              step={1000}
-              value={sliderMax}
-              aria-label="Precio máximo"
-              aria-valuetext={formatPrice(sliderMax)}
-              onChange={(event) => {
-                const next = Number(event.target.value);
-                onChange({
-                  priceMax: next >= priceBounds.max ? "" : String(next),
-                });
-              }}
-              className="h-1.5 w-full cursor-pointer accent-primary-500"
-            />
+
+            <div className="flex flex-col gap-1.5">
+              <div
+                aria-hidden="true"
+                className="flex items-center justify-between gap-2 text-note text-secondary"
+              >
+                <span>Máximo</span>
+                <span className="font-bold text-primary-600">
+                  {formatCatalogPrice(sliderMax)}
+                </span>
+              </div>
+              <input
+                id={sliderId}
+                type="range"
+                min={priceBounds.min}
+                max={priceBounds.max}
+                step={1000}
+                value={sliderMax}
+                aria-label="Precio máximo"
+                aria-valuetext={formatCatalogPrice(sliderMax)}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  onChange({
+                    priceMax: next >= priceBounds.max ? "" : String(next),
+                  });
+                }}
+                className="h-1.5 w-full cursor-pointer accent-primary-500"
+              />
+            </div>
           </div>
-        </div>
-
-        {/* — Disponibilidad ————————————————————————————————————— */}
-        <div className={SECTION_CLASSES}>
-          <Select
-            label="Disponibilidad"
-            options={AVAILABILITY_OPTIONS.map((option) => option.label)}
-            value={availabilityValue}
-            onChange={(label) => {
-              const option = AVAILABILITY_OPTIONS.find(
-                (item) => item.label === label
-              );
-              if (option) onChange({ availability: option.value });
-            }}
-          />
-        </div>
-
-        {/* — Ubicación ————————————————————————————————————————— */}
-        <div className={SECTION_CLASSES}>
-          <Select
-            label="Ubicación"
-            options={[ALL_LOCATIONS, ...locations]}
-            value={filters.location}
-            onChange={(value) => onChange({ location: value })}
-          />
-
-          <Checkbox
-            checked={filters.nearbyOnly}
-            onChange={(checked) => onChange({ nearbyOnly: checked })}
-          >
-            A menos de {NEARBY_DISTANCE_KM} km de ti
-          </Checkbox>
-        </div>
-
-        {/* — Calificación ——————————————————————————————————————— */}
-        <div className={SECTION_CLASSES}>
-          <Select
-            label="Calificación"
-            options={RATING_OPTIONS.map((option) => option.label)}
-            value={ratingValue}
-            onChange={(label) => {
-              const option = RATING_OPTIONS.find(
-                (item) => item.label === label
-              );
-              if (option) onChange({ minRating: option.value });
-            }}
-          />
-        </div>
+        ) : null}
 
         {/* — Limpiar / aplicar filtros ——————————————————————————— */}
         <div className="border-t border-border pt-5">

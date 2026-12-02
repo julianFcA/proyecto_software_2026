@@ -1,28 +1,32 @@
+"use client";
+
 import Image from "next/image";
-import Link from "next/link";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import Clock3 from "@/components/icons/clock-3";
 import Heart from "@/components/icons/heart";
-import MapPin from "@/components/icons/map-pin";
-import ShieldCheck from "@/components/icons/shield-check";
-import Star from "@/components/icons/star";
+import PawPrint from "@/components/icons/paw-print";
 import {
-  formatDistance,
-  formatPrice,
-  providerSlug,
-  type Service,
-} from "@/lib/services";
+  formatCatalogDuration,
+  formatCatalogPrice,
+} from "@/components/services/catalog";
+import type { ServiceCatalogItem } from "@/lib/service-requests-api";
 
 export interface ServiceCardProps {
-  service: Service;
+  service: ServiceCatalogItem;
   favorite: boolean;
   onToggleFavorite: (id: string) => void;
 }
 
 /**
- * Tarjeta de servicio del catálogo. Todo el contenido viene del objeto del
- * servicio (`data/services.json`); el favorito es un estado local de la card
- * gestionado por `ServicesExplorer`.
+ * Tarjeta de servicio del catálogo real (`GET /api/services`). Todo el
+ * contenido viene del DTO (`id` ObjectId, `name`, `description`, `category`,
+ * `imageUrl?`, `durationMinutes?`, `price?`); el favorito es un estado local de
+ * la card gestionado por `ServicesExplorer`.
+ *
+ * Las filas del legacy que mostraban datos que el DTO no expone (proveedor
+ * con slug, ubicación + distancia, rating) se retiraron en la migración: no se
+ * fabrican valores.
  */
 export default function ServiceCard({
   service,
@@ -32,13 +36,22 @@ export default function ServiceCard({
   return (
     <article className="group flex h-full min-w-0 flex-col overflow-hidden rounded-card-lg border border-border bg-surface shadow-card transition-shadow hover:shadow-float">
       <div className="relative h-44 w-full overflow-hidden bg-surface-muted">
-        <Image
-          src={service.image}
-          alt={`${service.title} · ${service.provider.name}`}
-          fill
-          sizes="(min-width: 1536px) 30vw, (min-width: 1280px) 45vw, (min-width: 640px) 50vw, 100vw"
-          className="object-cover transition-transform duration-300 group-hover:scale-105"
-        />
+        {service.imageUrl ? (
+          <Image
+            src={service.imageUrl}
+            alt={service.name}
+            fill
+            sizes="(min-width: 1536px) 30vw, (min-width: 1280px) 45vw, (min-width: 640px) 50vw, 100vw"
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="flex size-full items-center justify-center text-primary-600"
+          >
+            <PawPrint className="size-10" />
+          </span>
+        )}
 
         <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
           <Badge>{service.category}</Badge>
@@ -48,8 +61,8 @@ export default function ServiceCard({
             aria-pressed={favorite}
             aria-label={
               favorite
-                ? `Quitar ${service.title} de favoritos`
-                : `Guardar ${service.title} en favoritos`
+                ? `Quitar ${service.name} de favoritos`
+                : `Guardar ${service.name} en favoritos`
             }
             onClick={() => onToggleFavorite(service.id)}
             className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface text-secondary shadow-card transition-colors hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
@@ -69,61 +82,35 @@ export default function ServiceCard({
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div className="flex flex-col gap-1">
           <h3 className="text-service-name font-bold text-primary-500">
-            {service.title}
+            {service.name}
           </h3>
           <p className="text-control-sm text-secondary">{service.description}</p>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <p className="flex items-center gap-1.5 text-control-sm text-body">
-            <Link
-              href={`/providers/${providerSlug(service.provider.name)}`}
-              className="min-w-0 truncate text-primary-600 transition-colors hover:text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
-            >
-              {service.provider.name}
-            </Link>
-            {service.provider.verified ? (
-              <>
-                <ShieldCheck
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-primary-600"
-                />
-                <span className="sr-only">Proveedor verificado</span>
-              </>
-            ) : null}
-          </p>
-
+        {service.durationMinutes !== undefined ? (
           <p className="flex items-center gap-1.5 text-support text-secondary">
-            <MapPin
+            <Clock3
               aria-hidden="true"
               className="size-4 shrink-0 text-primary-600"
             />
-            <span className="min-w-0 truncate">
-              {service.location} · a {formatDistance(service.distanceKm)}
-            </span>
+            {formatCatalogDuration(service.durationMinutes)}
           </p>
-
-          <p className="flex items-center gap-1 text-support">
-            <Star
-              aria-hidden="true"
-              className="size-3.5 shrink-0 fill-accent text-accent"
-            />
-            <span className="font-bold text-body">
-              {service.rating.toString().replace(".", ",")}
-            </span>
-            <span className="text-secondary">({service.reviewCount})</span>
-          </p>
-        </div>
+        ) : null}
 
         <div className="mt-auto flex flex-col gap-3 border-t border-border pt-3">
           <p className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-note text-secondary">Desde</span>
-            <span className="text-price font-bold text-primary-500">
-              {formatPrice(service.price)}
-            </span>
-            <span className="text-note text-secondary">
-              / {service.priceUnit}
-            </span>
+            {service.price !== undefined ? (
+              <>
+                <span className="text-note text-secondary">Desde</span>
+                <span className="text-price font-bold text-primary-500">
+                  {formatCatalogPrice(service.price)}
+                </span>
+              </>
+            ) : (
+              <span className="text-note text-secondary">
+                Precio no disponible
+              </span>
+            )}
           </p>
 
           <Button

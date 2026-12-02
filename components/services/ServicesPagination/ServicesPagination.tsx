@@ -2,7 +2,7 @@
 
 import ChevronRight from "@/components/icons/chevron-right";
 import { cn } from "@/lib/cn";
-import { SERVICES_PAGE_SIZE } from "@/lib/services";
+import { CATALOG_PAGE_SIZE } from "@/components/services/catalog";
 
 export interface ServicesPaginationProps {
   page: number;
@@ -57,9 +57,9 @@ export default function ServicesPagination({
 }: ServicesPaginationProps) {
   if (totalItems === 0) return null;
 
-  const totalPages = Math.max(1, Math.ceil(totalItems / SERVICES_PAGE_SIZE));
-  const from = (page - 1) * SERVICES_PAGE_SIZE + 1;
-  const to = Math.min(page * SERVICES_PAGE_SIZE, totalItems);
+  const totalPages = Math.max(1, Math.ceil(totalItems / CATALOG_PAGE_SIZE));
+  const from = (page - 1) * CATALOG_PAGE_SIZE + 1;
+  const to = Math.min(page * CATALOG_PAGE_SIZE, totalItems);
 
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">

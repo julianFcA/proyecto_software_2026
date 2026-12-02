@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Button from "@/components/ui/Button";
 import ChevronDown from "@/components/icons/chevron-down";
@@ -11,31 +17,24 @@ import ServicesPagination from "@/components/services/ServicesPagination/Service
 import ServicesToolbar from "@/components/services/ServicesToolbar/ServicesToolbar";
 import {
   ALL_CATEGORIES,
-  ALL_LOCATIONS,
-  SERVICE_CATEGORIES,
-  SERVICE_LOCATIONS,
-  SERVICE_PRICE_BOUNDS,
-  SERVICES_PAGE_SIZE,
-  filterServices,
-  parsePriceInput,
-  services,
-  sortServices,
-  toISODate,
-  type ServiceFilterState,
-  type ServiceSort,
-} from "@/lib/services";
+  CATALOG_PAGE_SIZE,
+  INITIAL_CATALOG_FILTERS,
+  catalogCategories,
+  catalogPriceBounds,
+  filterCatalogServices,
+  parseCatalogPriceInput,
+  sortCatalogServices,
+  type CatalogCategoryCount,
+  type CatalogFilterState,
+  type CatalogServiceSort,
+} from "@/components/services/catalog";
+import {
+  ServiceRequestsApiError,
+  fetchServices,
+  isAbortError,
+  type ServiceCatalogItem,
+} from "@/lib/service-requests-api";
 import { cn } from "@/lib/cn";
-
-/** Estado inicial de los filtros (también lo restaura "Limpiar filtros"). */
-const INITIAL_FILTERS: ServiceFilterState = {
-  category: ALL_CATEGORIES,
-  priceMin: "",
-  priceMax: "",
-  availability: "any",
-  location: ALL_LOCATIONS,
-  nearbyOnly: false,
-  minRating: 0,
-};
 
 const FILTERS_PANEL_ID = "services-filters-panel";
 
@@ -52,22 +51,40 @@ const getDesktopSnapshot = () =>
   window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
 const getDesktopServerSnapshot = () => false;
 
+function toCatalogErrorMessage(cause: unknown): string {
+  if (cause instanceof ServiceRequestsApiError) return cause.message;
+
+  return "No pudimos completar la operación. Inténtalo de nuevo.";
+}
+
+const ERROR_BANNER_CLASSES =
+  "flex flex-col items-start gap-3 rounded-input border border-accent bg-accent-soft px-3.5 py-2.5 text-note text-accent-strong";
+
 /**
  * Catálogo de Services con su lógica de cliente. El flujo de datos es:
  *
- * `JSON → búsqueda/categoría → filtros del sidebar → ordenamiento →
- * paginación → cards`.
+ * `GET /api/services` (catálogo activo de MongoDB) → búsqueda/categoría →
+ * filtros de precio del sidebar → ordenamiento → paginación → cards`.
  *
  * El estado (filtros, orden, página, favoritos) es local de la página; no hay
- * backend, persistencia ni librerías de estado externas.
+ * persistencia ni librerías de estados externas. Los filtros se limitan a los
+ * campos que el DTO real expone (`name`, `category`, `price`).
  */
 export default function ServicesExplorer() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const query = searchParams.get("q")?.trim() ?? "";
 
-  const [filters, setFilters] = useState<ServiceFilterState>(INITIAL_FILTERS);
-  const [sort, setSort] = useState<ServiceSort>("recommended");
+  /* Catálogo real: carga inicial y reintento explícito. */
+  const [services, setServices] = useState<ServiceCatalogItem[]>([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [servicesError, setServicesError] = useState<string | null>(null);
+  const [servicesAttempt, setServicesAttempt] = useState(0);
+
+  const [filters, setFilters] = useState<CatalogFilterState>(
+    INITIAL_CATALOG_FILTERS
+  );
+  const [sort, setSort] = useState<CatalogServiceSort>("recommended");
   const [favorites, setFavorites] = useState<readonly string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersPanelRef = useRef<HTMLDivElement>(null);
@@ -83,18 +100,46 @@ export default function ServicesExplorer() {
   );
   const filtersSheetOpen = filtersOpen && !isDesktop;
 
-  /* Clave de la combinación activa (búsqueda + filtros + orden): cuando cambia,
-     la página vuelve a 1 sin efectos ni recargas. `pageState` recuerda en qué
-     página se estaba para la combinación actual. */
+  /* Catálogo de servicios: carga inicial y reintento explícito. Los estados de
+     carga se activan en el manejador del reintento, no en el cuerpo del
+     efecto. */
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchServices(controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+
+        setServices(list);
+        setServicesError(null);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted && !isAbortError(cause)) {
+          setServicesError(toCatalogErrorMessage(cause));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setServicesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [servicesAttempt]);
+
+  const retryServices = () => {
+    setServices([]);
+    setServicesLoading(true);
+    setServicesError(null);
+    setServicesAttempt((attempt) => attempt + 1);
+  };
+
+  /* Clave de la combinación activa (búsqueda + filtros + orden): cuando
+     cambia, la página vuelve a 1 sin efectos ni recargas. `pageState` recuerda
+     en qué página se estaba para la combinación actual. */
   const filterKey = [
     query,
     filters.category,
     filters.priceMin,
     filters.priceMax,
-    filters.availability,
-    filters.location,
-    filters.nearbyOnly,
-    filters.minRating,
     sort,
   ].join("|");
   const [pageState, setPageState] = useState<{ key: string; page: number }>({
@@ -105,101 +150,73 @@ export default function ServicesExplorer() {
   const setPage = (nextPage: number) =>
     setPageState({ key: filterKey, page: nextPage });
 
-  /* "Disponible hoy" usa la fecha real del sistema (nunca una fecha
-     hardcodeada). No afecta al render inicial porque el filtro por defecto es
-     "Cualquier fecha". */
-  const today = toISODate(new Date());
+  const priceMin = parseCatalogPriceInput(filters.priceMin);
+  const priceMax = parseCatalogPriceInput(filters.priceMax);
 
-  const priceMin = parsePriceInput(filters.priceMin);
-  const priceMax = parsePriceInput(filters.priceMax);
+  /* Facetas derivadas del catálogo cargado (no hay valores de referencia
+     hardcodeados). */
+  const categories = useMemo(
+    () => catalogCategories(services),
+    [services]
+  );
+  const priceBounds = useMemo(() => catalogPriceBounds(services), [services]);
 
   /* Búsqueda + filtros combinados + ordenamiento. */
   const filtered = useMemo(
     () =>
-      sortServices(
-        filterServices(services, {
+      sortCatalogServices(
+        filterCatalogServices(services, {
           query,
           category: filters.category,
-          priceMin: parsePriceInput(filters.priceMin),
-          priceMax: parsePriceInput(filters.priceMax),
-          availability: filters.availability,
-          today,
-          location: filters.location,
-          nearbyOnly: filters.nearbyOnly,
-          minRating: filters.minRating,
+          priceMin,
+          priceMax,
         }),
         sort
       ),
-    [
-      query,
-      filters.category,
-      filters.priceMin,
-      filters.priceMax,
-      filters.availability,
-      filters.location,
-      filters.nearbyOnly,
-      filters.minRating,
-      today,
-      sort,
-    ]
+    [services, query, filters.category, priceMin, priceMax, sort]
   );
 
   /* Conteo por categoría: respeta el resto de filtros pero no la categoría,
      para que la faceta muestre cuántos resultados aporta cada opción. */
-  const categoryCounts = useMemo(() => {
-    const base = filterServices(services, {
+  const categoryCounts = useMemo<CatalogCategoryCount[]>(() => {
+    const base = filterCatalogServices(services, {
       query,
       category: ALL_CATEGORIES,
       priceMin,
       priceMax,
-      availability: filters.availability,
-      today,
-      location: filters.location,
-      nearbyOnly: filters.nearbyOnly,
-      minRating: filters.minRating,
     });
 
-    return SERVICE_CATEGORIES.map((category) => ({
+    return categories.map((category) => ({
       category,
       count: base.filter((service) => service.category === category).length,
     }));
-  }, [
-    query,
-    priceMin,
-    priceMax,
-    filters.availability,
-    filters.location,
-    filters.nearbyOnly,
-    filters.minRating,
-    today,
-  ]);
+  }, [services, categories, query, priceMin, priceMax]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / SERVICES_PAGE_SIZE));
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filtered.length / CATALOG_PAGE_SIZE)
+  );
   const currentPage = Math.min(page, totalPages);
   const visibleServices = filtered.slice(
-    (currentPage - 1) * SERVICES_PAGE_SIZE,
-    currentPage * SERVICES_PAGE_SIZE
+    (currentPage - 1) * CATALOG_PAGE_SIZE,
+    currentPage * CATALOG_PAGE_SIZE
   );
 
   const activeFilterCount = [
     filters.category !== ALL_CATEGORIES,
     priceMin !== null || priceMax !== null,
-    filters.availability !== "any",
-    filters.location !== ALL_LOCATIONS,
-    filters.nearbyOnly,
-    filters.minRating > 0,
   ].filter(Boolean).length;
 
-  const handleFiltersChange = (patch: Partial<ServiceFilterState>) => {
+  const handleFiltersChange = (patch: Partial<CatalogFilterState>) => {
     setFilters((current) => ({ ...current, ...patch }));
   };
 
-  const handleSortChange = (nextSort: ServiceSort) => {
+  const handleSortChange = (nextSort: CatalogServiceSort) => {
     setSort(nextSort);
   };
 
   const handleClearFilters = () => {
-    setFilters(INITIAL_FILTERS);
+    setFilters(INITIAL_CATALOG_FILTERS);
     setSort("recommended");
     setPage(1);
     if (query) router.replace("/services");
@@ -248,9 +265,34 @@ export default function ServicesExplorer() {
     };
   }, [filtersSheetOpen]);
 
+  /* Carga y error del catálogo: estados completos antes que facetas a medias
+     (sin conteos ni precios de relleno). */
+  if (servicesError) {
+    return (
+      <div role="alert" className={ERROR_BANNER_CLASSES}>
+        <p>{servicesError}</p>
+        <Button
+          type="secondary"
+          label="Reintentar catálogo"
+          onClick={retryServices}
+        />
+      </div>
+    );
+  }
+
+  if (servicesLoading) {
+    return (
+      <div
+        aria-hidden="true"
+        className="min-h-[420px] rounded-card-lg border border-border bg-surface"
+      />
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-6 xl:gap-8">
       <ServiceCategories
+        categories={categories}
         value={filters.category}
         onChange={(category) => handleFiltersChange({ category })}
       />
@@ -326,8 +368,7 @@ export default function ServicesExplorer() {
               filters={filters}
               totalCount={filtered.length}
               categoryCounts={categoryCounts}
-              locations={SERVICE_LOCATIONS}
-              priceBounds={SERVICE_PRICE_BOUNDS}
+              priceBounds={priceBounds}
               onChange={handleFiltersChange}
               onClear={handleClearFilters}
               onClose={closeFilters}

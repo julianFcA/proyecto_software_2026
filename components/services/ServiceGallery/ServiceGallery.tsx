@@ -6,13 +6,11 @@ import Badge from "@/components/ui/Badge";
 import Heart from "@/components/icons/heart";
 import ShieldCheck from "@/components/icons/shield-check";
 import { cn } from "@/lib/cn";
-import type { Service } from "@/lib/services";
+import type { ServiceCatalogItem } from "@/lib/service-requests-api";
 
-/**
- * Assets locales de la galería (`public/images/`). El dataset no guarda fotos
- * por servicio, así que se usan las mismas cuatro imágenes de referencia para
- * todos los detalles; no se generan ni descargan assets nuevos.
- */
+/* Assets locales de referencia (`public/images/`). El DTO del catálogo expone
+   una única `imageUrl` por servicio: esa foto es la principal y las demás son
+   imágenes de referencia compartidas, como ya ocurría en el detalle legacy. */
 const GALLERY_SOURCES = [
   "/images/service.png",
   "/images/service-1.png",
@@ -21,7 +19,7 @@ const GALLERY_SOURCES = [
 ] as const;
 
 export interface ServiceGalleryProps {
-  service: Service;
+  service: ServiceCatalogItem;
 }
 
 /**
@@ -32,10 +30,19 @@ export interface ServiceGalleryProps {
 export default function ServiceGallery({ service }: ServiceGalleryProps) {
   const [favorite, setFavorite] = useState(false);
 
-  const images: GalleryImage[] = GALLERY_SOURCES.map((src, index) => ({
-    src,
-    alt: `${service.title} · ${service.provider.name} (foto ${index + 1})`,
-  }));
+  /* La foto principal es la real del catálogo (`imageUrl`); las de respaldo
+     son las referencias locales, sin duplicar la principal. */
+  const primarySource = service.imageUrl ?? GALLERY_SOURCES[0];
+  const restSources = GALLERY_SOURCES.filter(
+    (source) => source !== primarySource
+  ).slice(0, 3);
+
+  const images: GalleryImage[] = [primarySource, ...restSources].map(
+    (src, index) => ({
+      src,
+      alt: `${service.name} (foto ${index + 1})`,
+    })
+  );
 
   return (
     <Gallery
@@ -52,14 +59,11 @@ export default function ServiceGallery({ service }: ServiceGalleryProps) {
           aria-pressed={favorite}
           aria-label={
             favorite
-              ? `Quitar ${service.title} de favoritos`
-              : `Guardar ${service.title} en favoritos`
+              ? `Quitar ${service.name} de favoritos`
+              : `Guardar ${service.name} en favoritos`
           }
-          onClick={() => setFavorite((value) => !value)}
-          className={cn(
-            "inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface text-secondary shadow-card transition-colors hover:text-primary-600",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
-          )}
+          onClick={() => setFavorite((current) => !current)}
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface text-secondary shadow-card transition-colors hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
         >
           <Heart
             aria-hidden="true"

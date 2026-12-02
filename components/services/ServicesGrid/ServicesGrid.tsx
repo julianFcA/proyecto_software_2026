@@ -1,9 +1,9 @@
 import ServiceCard from "@/components/services/ServiceCard/ServiceCard";
 import ServicesEmpty from "@/components/services/ServicesEmpty/ServicesEmpty";
-import type { Service } from "@/lib/services";
+import type { ServiceCatalogItem } from "@/lib/service-requests-api";
 
 export interface ServicesGridProps {
-  services: readonly Service[];
+  services: readonly ServiceCatalogItem[];
   favorites: readonly string[];
   onToggleFavorite: (id: string) => void;
   onClearFilters: () => void;
