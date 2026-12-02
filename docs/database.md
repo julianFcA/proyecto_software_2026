@@ -21,7 +21,7 @@ Cualquier cambio en los modelos, relaciones, campos o reglas de datos debe refle
 
 ## 3. Entidades
 
-PetCare utilizará seis entidades principales:
+PetCare utilizará siete entidades principales:
 
 | Entidad | Colección | Propósito | Gestión |
 |---|---|---|---|
@@ -29,6 +29,7 @@ PetCare utilizará seis entidades principales:
 | Pet | `pets` | Mascotas registradas por los usuarios | Dinámica |
 | Service | `services` | Servicios disponibles en PetCare | Seed |
 | Provider | `providers` | Proveedores disponibles para los servicios | Seed |
+| ProviderService | `providerServices` | Relación N:N entre proveedores y servicios | Seed |
 | ServiceRequest | `serviceRequests` | Solicitudes de servicios realizadas por usuarios | Dinámica |
 | Session | `sessions` | Sesiones de autenticación (solo el hash del token) | Dinámica |
 
@@ -47,6 +48,7 @@ Las siguientes entidades serán inicialmente cargadas mediante un script de seed
 
 - `Service`
 - `Provider`
+- `ProviderService`
 
 No se implementará en esta versión un flujo para registrar proveedores ni administrar sus servicios.
 
@@ -440,9 +442,53 @@ Pet 1 ───────── N ServiceRequest
 Service 1 ───── N ServiceRequest
 
 Provider 1 ──── N ServiceRequest
+
+Provider 1 ──── N ProviderService
+
+Service 1 ───── N ProviderService
 ```
 
 Las relaciones se almacenarán mediante referencias `ObjectId`.
+
+## 9.1 Relación N:N entre Provider y Service
+
+Un proveedor puede ofrecer múltiples servicios y un servicio puede ser ofrecido por múltiples proveedores. La relación no se almacena con arrays de IDs ni con campos dentro de `Provider` o `Service`: se administra mediante la colección intermedia `providerServices`.
+
+```text
+Provider
+   │
+   │ 1:N
+   ▼
+ProviderService
+   ▲
+   │ N:1
+   │
+Service
+```
+
+```text
+Provider 1:N ProviderService
+Service  1:N ProviderService
+```
+
+Lo anterior equivale conceptualmente a una relación N:N entre `Provider` y `Service`:
+
+```text
+Provider N ──────── N Service
+              │
+              ▼
+      providerServices
+```
+
+`ServiceRequest` conserva sus referencias principales:
+
+```text
+ServiceRequest
+├── providerId → Provider
+└── serviceId  → Service
+```
+
+La estructura de `ServiceRequest` no cambia en esta etapa. La existencia de `providerServices` permitirá validar posteriormente que el proveedor seleccionado realmente ofrece el servicio solicitado.
 
 ---
 
@@ -510,8 +556,9 @@ El seed deberá:
 1. Conectarse a MongoDB.
 2. Crear o actualizar los servicios predeterminados.
 3. Crear o actualizar los proveedores predeterminados.
-4. Evitar duplicados cuando sea ejecutado nuevamente.
-5. Informar en consola el resultado de la operación.
+4. Crear o actualizar las relaciones `providerServices` de los proveedores predeterminados.
+5. Evitar duplicados cuando sea ejecutado nuevamente, incluido el par `providerId + serviceId`.
+6. Informar en consola el resultado de la operación.
 
 Los datos de seed no deberán estar definidos directamente dentro de los Route Handlers.
 
@@ -546,6 +593,20 @@ status
 ```
 
 Estos índices facilitarán las consultas relacionadas con las solicitudes del usuario y el estado de las solicitudes.
+
+### ProviderServices
+
+```text
+{ providerId: 1, serviceId: 1 } UNIQUE
+```
+
+Índice único compuesto: impide que exista más de una relación, activa o inactiva, con la misma combinación `providerId + serviceId`.
+
+```text
+{ serviceId: 1 }
+```
+
+Permite consultar los proveedores que ofrecen un servicio. Las consultas por proveedor quedan cubiertas por el prefijo `providerId` del índice único compuesto, por lo que no se documenta un índice `{ providerId: 1 }` separado.
 
 ### Sessions
 
@@ -670,3 +731,64 @@ sessions.userId → users._id
 - El TTL de `expiresAt` es solo limpieza automática; no sustituye la comprobación de expiración de la aplicación.
 - Cerrar sesión elimina el documento de la sesión, además de borrar la cookie.
 - `userAgent` es informativo y opcional.
+
+---
+
+# 16. Modelo ProviderService
+
+## 16.1 Propósito
+
+Representa la relación muchos-a-muchos entre `Provider` y `Service`. Un proveedor puede ofrecer múltiples servicios y un servicio puede ser ofrecido por múltiples proveedores.
+
+La relación se administra exclusivamente mediante esta colección intermedia: no se agrega `serviceId` dentro de `Provider`, no se agrega `providerId` dentro de `Service` y no se almacenan arrays de IDs para representarla.
+
+## 16.2 Colección
+
+```text
+providerServices
+```
+
+## 16.3 Estructura
+
+```ts
+ProviderService {
+  _id: ObjectId
+  providerId: ObjectId
+  serviceId: ObjectId
+  active: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+```
+
+## 16.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador único de la relación |
+| `providerId` | ObjectId | Sí | Referencia a `providers._id` |
+| `serviceId` | ObjectId | Sí | Referencia a `services._id` |
+| `active` | boolean | Sí | Indica si la relación está vigente |
+| `createdAt` | Date | Sí | Fecha de creación |
+| `updatedAt` | Date | Sí | Fecha de última actualización |
+
+## 16.5 Relación
+
+```text
+Provider 1 ──── N ProviderService
+
+Service  1 ───── N ProviderService
+```
+
+```text
+providerServices.providerId → providers._id
+providerServices.serviceId  → services._id
+```
+
+## 16.6 Reglas
+
+- Un proveedor puede tener muchos servicios y un servicio puede tener muchos proveedores; la relación se administra mediante `providerServices`.
+- No debe existir más de una relación, activa o inactiva, con la misma combinación `providerId + serviceId` (índice único compuesto).
+- Una relación inactiva se conserva con `active: false` en lugar de eliminarse físicamente; si se reactiva, se actualiza el mismo documento.
+- No se agregan campos adicionales como precio, duración o disponibilidad específicos del proveedor en esta etapa; solo deben incorporarse posteriormente si los requisitos funcionales los justifican.
+- `ServiceRequest` mantiene sus referencias `providerId` y `serviceId` sin cambios. `providerServices` permitirá validar posteriormente que el proveedor seleccionado realmente ofrece el servicio solicitado.
