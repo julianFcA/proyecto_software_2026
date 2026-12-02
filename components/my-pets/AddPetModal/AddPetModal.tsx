@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
 } from "react";
 
@@ -15,6 +16,13 @@ import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Modal from "@/components/ui/Modal/Modal";
 import Select from "@/components/ui/Select";
+import {
+  PET_IMAGE_ACCEPT,
+  PET_IMAGE_MAX_LABEL,
+  PetImageUploadError,
+  uploadPetImage,
+  validatePetImageFile,
+} from "@/lib/pet-image-upload";
 import {
   PET_SPECIES,
   PET_SPECIES_LABELS,
@@ -76,6 +84,9 @@ interface FormErrors {
   weight?: string;
 }
 
+/** Etapa del envío: subir la imagen y guardar la mascota son pasos distintos. */
+type SubmitStage = "idle" | "uploading" | "saving";
+
 /* El Input y el Select del kit fijan fondo blanco en el control; el formulario
    del Modal usa el fondo #f1f3f5 definido para esta pieza. Se aplica desde el
    wrapper para no alterar los componentes compartidos. */
@@ -109,9 +120,13 @@ export interface AddPetModalProps {
  * La edad del formulario se convierte en `birthDate` (el campo del modelo); la
  * tarjeta vuelve a derivar la edad para mostrarla.
  *
- * La fotografía queda preparada en el modelo (`photoUrl`) pero todavía no se
- * sube: el bloque visual se mantiene en modo informativo, sin selector de
- * archivo, hasta la integración con Cloudinary.
+ * Fotografía: el archivo elegido se muestra con una URL temporal del navegador
+ * (`URL.createObjectURL`, revocada al reemplazarlo, al limpiar el formulario o
+ * al desmontar). Al guardar se pide la firma a `POST /api/uploads/signature`,
+ * se sube la imagen directo a Cloudinary y se envía su `secure_url` como
+ * `photoUrl`; el binario nunca pasa por MongoDB ni por `localStorage`. Al
+ * editar sin elegir una imagen nueva no se envía `photoUrl`, así se conserva la
+ * actual.
  *
  * Escape cierra el modal (y limpia el formulario). Si el dropdown de un
  * `Select` está abierto, su propio `preventDefault` evita que Escape cierre
@@ -130,17 +145,54 @@ export default function AddPetModal({
   );
   const [errors, setErrors] = useState<FormErrors>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [stage, setStage] = useState<SubmitStage>("idle");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const submitting = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const busy = stage !== "idle";
+  const photoPreview = previewUrl ?? pet?.photoUrl ?? null;
+
+  /**
+   * Reemplazar la URL temporal del preview, revocando siempre la anterior para
+   * no dejar object URLs vivas.
+   */
+  const applyPreview = useCallback((file: File | null) => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+
+    if (file) previewUrlRef.current = URL.createObjectURL(file);
+
+    setPreviewUrl(previewUrlRef.current);
+  }, []);
 
   const resetForm = useCallback(() => {
     submitting.current = false;
+    applyPreview(null);
+    setPhotoFile(null);
     setForm({ ...INITIAL_FORM });
     setErrors({});
     setSaveError(null);
-    setSaving(false);
-  }, []);
+    setImageError(null);
+    setStage("idle");
+  }, [applyPreview]);
+
+  // Liberar la última object URL al desmontar el modal.
+  useEffect(
+    () => () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    },
+    [],
+  );
 
   const handleClose = useCallback(() => {
     if (submitting.current) return;
@@ -182,6 +234,26 @@ export default function AddPetModal({
     }));
   };
 
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+
+    // Permite volver a elegir el mismo archivo más adelante.
+    event.target.value = "";
+
+    if (!file) return;
+
+    const validationError = validatePetImageFile(file);
+
+    if (validationError) {
+      setImageError(validationError);
+      return;
+    }
+
+    setPhotoFile(file);
+    applyPreview(file);
+    setImageError(null);
+  };
+
   const validate = (): FormErrors => {
     const next: FormErrors = {};
     const name = form.name.trim();
@@ -221,7 +293,8 @@ export default function AddPetModal({
 
     submitting.current = true;
     setSaveError(null);
-    setSaving(true);
+    setImageError(null);
+    setStage(photoFile ? "uploading" : "saving");
 
     const payload: PetPayload = {
       name: form.name.trim(),
@@ -232,6 +305,11 @@ export default function AddPetModal({
     };
 
     try {
+      if (photoFile) {
+        payload.photoUrl = await uploadPetImage(photoFile);
+        setStage("saving");
+      }
+
       if (pet) {
         await updatePetRequest(pet.id, payload);
       } else {
@@ -242,17 +320,35 @@ export default function AddPetModal({
       resetForm();
       onClose();
     } catch (error) {
-      setSaveError(
-        error instanceof PetsApiError
-          ? error.message
-          : "No pudimos guardar la mascota. Inténtalo de nuevo.",
-      );
+      // La subida falló: la mascota no se envía y el archivo queda listo para
+      // reintentar. Un fallo posterior pertenece al guardado de la mascota.
+      if (error instanceof PetImageUploadError) {
+        setImageError(error.message);
+      } else {
+        setSaveError(
+          error instanceof PetsApiError
+            ? error.message
+            : "No pudimos guardar la mascota. Inténtalo de nuevo.",
+        );
+      }
+
+      setStage("idle");
       submitting.current = false;
-      setSaving(false);
     }
   };
 
   if (!open) return null;
+
+  const submitLabel =
+    stage === "uploading"
+      ? "Subiendo imagen…"
+      : stage === "saving"
+        ? isEditing
+          ? "Guardando cambios…"
+          : "Guardando…"
+        : isEditing
+          ? "Guardar cambios"
+          : "Guardar";
 
   return (
     <Modal labelledBy="add-pet-title">
@@ -275,7 +371,7 @@ export default function AddPetModal({
           <button
             type="button"
             onClick={handleClose}
-            disabled={saving}
+            disabled={busy}
             aria-label="Cerrar"
             className="shrink-0 rounded-full p-1.5 text-primary-600 transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -372,10 +468,10 @@ export default function AddPetModal({
 
             <div className="flex flex-col items-center gap-4 rounded-card border-[1.5px] border-dashed border-form-border-dashed bg-form-surface p-6 text-center md:flex-row md:text-left">
               <span className="flex size-18 shrink-0 items-center justify-center overflow-hidden rounded-chip bg-chip text-primary-500">
-                {pet?.photoUrl ? (
+                {photoPreview ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
-                    src={pet.photoUrl}
+                    src={photoPreview}
                     alt=""
                     className="size-full object-cover"
                   />
@@ -388,13 +484,40 @@ export default function AddPetModal({
                 <p className="text-control font-bold text-ink">
                   Fotografía de la mascota
                 </p>
-                <p className="text-support text-secondary">
-                  La subida de fotos estará disponible próximamente. Por ahora
-                  guardamos los datos de tu mascota.
+                <p
+                  role={stage === "uploading" ? "status" : undefined}
+                  className="text-support text-secondary"
+                >
+                  {stage === "uploading"
+                    ? "Subiendo imagen…"
+                    : photoFile
+                      ? "Imagen lista para subir. Puedes cambiarla antes de guardar."
+                      : pet?.photoUrl
+                        ? "Si no eliges otra imagen, conservamos la actual."
+                        : `JPG, PNG o WebP · máximo ${PET_IMAGE_MAX_LABEL}.`}
                 </p>
-                {pet?.photoUrl ? (
-                  <p className="max-w-full truncate text-note text-primary-600">
-                    Fotografía actual cargada
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={PET_IMAGE_ACCEPT}
+                  onChange={handleFileChange}
+                  disabled={busy}
+                  className="hidden"
+                  tabIndex={-1}
+                />
+
+                <Button
+                  type="secondary"
+                  label={photoPreview ? "Cambiar imagen" : "Seleccionar imagen"}
+                  state={busy ? "disabled" : "default"}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-1"
+                />
+
+                {imageError ? (
+                  <p role="alert" className="text-note text-accent">
+                    {imageError}
                   </p>
                 ) : null}
               </div>
@@ -411,14 +534,14 @@ export default function AddPetModal({
             <Button
               type="secondary"
               label="Cancelar"
-              state={saving ? "disabled" : "default"}
+              state={busy ? "disabled" : "default"}
               onClick={handleClose}
               className="w-full justify-center text-form-cancel"
             />
             <Button
               submit
-              label={isEditing ? "Guardar cambios" : "Guardar"}
-              state={saving ? "loading" : "default"}
+              label={submitLabel}
+              state={busy ? "loading" : "default"}
               className="w-full justify-center"
             />
           </footer>

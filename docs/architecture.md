@@ -109,6 +109,8 @@ analisis_dise-o_sistema_2026/
 │   ├── pets.ts               # modelo `Pet` del cliente + formateadores de edad/registro
 │   ├── pets-api.ts           # cliente de `/api/pets` (listar, crear, editar, eliminar)
 │   ├── use-pets.ts           # hook `usePets` (carga de mascotas desde la API)
+│   ├── cloudinary.ts         # Configuración server-only de Cloudinary (`CLOUDINARY_URL`) y firma de uploads
+│   ├── pet-image-upload.ts   # Cliente de upload de fotos de mascota (validación + firma + Cloudinary)
 │   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
 │   ├── storage/
 │   │   └── service-requests.ts # CRUD preparado de solicitudes en `localStorage`
@@ -191,7 +193,7 @@ Los bloques son Server Components sin estado: los datos son estáticos de refere
 |---|---|---|
 | `MyPetsView` | — | Client Component: límite de composición de la página. Carga las mascotas con `usePets` (`GET /api/pets`), mantiene una única instancia de `AddPetModal` para crear/editar, conecta eliminar con `DELETE /api/pets/[id]` y decide qué bloques se muestran (`pets.length > 0`). Gestiona carga inicial, error de carga, error de eliminación y el `deleting` de cada tarjeta |
 | `MyPetsHeader` | `onAddPet` | `<h1>` "Mis Mascotas", descripción y CTA "Agregar Mascota" que abre el modal compartido |
-| `AddPetModal` | `open`, `onClose`, `pet?`, `onSaved` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie (Canino/Felino/Otra, alineada con `PET_SPECIES`), raza dependiente de la especie, edad y peso. La edad se envía como `birthDate`. Valida en cliente, evita doble envío, cierra con X/Cancelar/Escape (limpiando el formulario) y llama a `POST /api/pets` o `PATCH /api/pets/[id]`; `onSaved` refresca la lista. El bloque de fotografía se mantiene informativo (sin selector ni persistencia de imágenes) hasta la integración con Cloudinary |
+| `AddPetModal` | `open`, `onClose`, `pet?`, `onSaved` | Formulario "Registrar Nueva Mascota" / "Editar Mascota" dentro del `Modal` del kit: nombre, especie (Canino/Felino/Otra, alineada con `PET_SPECIES`), raza dependiente de la especie, edad y peso. La edad se envía como `birthDate`. Valida en cliente, evita doble envío, cierra con X/Cancelar/Escape (limpiando el formulario) y llama a `POST /api/pets` o `PATCH /api/pets/[id]`; `onSaved` refresca la lista. El bloque de fotografía permite elegir JPG/PNG/WebP (máx. 5 MB), muestra un preview con object URL y, al guardar, sube la imagen a Cloudinary y envía su `secure_url` como `photoUrl`; al editar sin elegir imagen no se envía `photoUrl` y se conserva la actual |
 | `MyPetsStats` | `petCount` | Tres cards KPI: total de mascotas dinámico, solicitudes activas y próxima cita (datos de referencia). Solo se renderiza cuando hay mascotas |
 | `PetList` | `pets`, `onAddPet`, `onEditPet`, `onDeletePet` | Encabezado con contador real y `EmptyPetsState` o cuadrícula 1 / 2 / 3 columnas de `PetCard` |
 | `EmptyPetsState` | `onAddPet` | Estado vacío centrado con `dog_cat.svg` decorativo, título, descripción y CTA "Agregar mi primera mascota" que abre el modal compartido |
@@ -344,3 +346,23 @@ AppLayout + páginas privadas
 - `?session=expired` marca el caso «cookie presente pero sesión inválida»: evita un bucle de redirecciones entre el proxy y el layout y permite al proxy eliminar la cookie muerta.
 - La sesión no se duplica en `localStorage`, `sessionStorage` ni un estado global: la cookie HTTP-only es la fuente de verdad.
 - Con `cacheComponents`, `getCurrentUser()` usa `connection()` y el área privada se marca con `instant = false`: la sesión bloquea el render antes de `children`, así que ninguna página privada se serializa sin usuario. Login y register resuelven su comprobación dentro de un `<Suspense>`.
+
+## 9. Imágenes (Cloudinary)
+
+Las fotos de mascotas viven en Cloudinary; MongoDB solo guarda la URL en `pets.photoUrl`. La subida se integra en `AddPetModal` y solo cubre mascotas (no proveedores, servicios ni galerías).
+
+| Pieza | Responsabilidad |
+|---|---|
+| `lib/cloudinary.ts` | Capa server-only (`import "server-only"`). Lee `CLOUDINARY_URL`, configura el SDK una sola vez por proceso y calcula la firma de upload. Centraliza la carpeta `petcare/pets` |
+| `app/api/uploads/signature/route.ts` | `POST`: exige sesión con `requireUser()` y devuelve `cloudName`, `apiKey`, `timestamp`, `signature` y `folder` (`no-store`). Responde 503 si `CLOUDINARY_URL` no está configurada |
+| `lib/pet-image-upload.ts` | Cliente del navegador: valida el archivo (JPG/PNG/WebP, 5 MB), pide la firma y sube directo a `https://api.cloudinary.com/v1_1/<cloud>/image/upload` para devolver `secure_url` |
+
+**Flujo**: selector en `AddPetModal` → validación en cliente → `POST /api/uploads/signature` → upload firmado a Cloudinary → `secure_url` → `photoUrl` en `POST /api/pets` / `PATCH /api/pets/[id]` → MongoDB.
+
+- **Preview**: URL temporal con `URL.createObjectURL`, revocada al reemplazar la imagen, al limpiar el formulario y al desmontar el modal. Nunca se guarda la imagen ni su Base64.
+- **Crear**: si hay imagen se sube antes de crear; si no, se omite `photoUrl`. Si la subida falla, la mascota no se crea y el archivo queda listo para reintentar.
+- **Editar**: se muestra la `photoUrl` actual; sin imagen nueva no se envía el campo (se conserva la existente); con imagen nueva se envía la nueva URL. Los assets anteriores no se eliminan en esta etapa.
+
+- **Variable**: `CLOUDINARY_URL=cloudinary://API_KEY:API_SECRET@CLOUD_NAME` en `.env.local` (ignorado por `.gitignore` mediante `.env*`). Es una variable de servidor: no existe `NEXT_PUBLIC_` equivalente y nunca se envía al navegador.
+- **Credenciales**: el API Secret solo se usa en el servidor para firmar. Ni el secreto, ni `CLOUDINARY_URL`, ni la configuración completa del SDK se devuelven en JSON, se registran en logs o se incluyen en código versionado.
+- **Prohibido** en esta arquitectura: Base64, imágenes en MongoDB, imágenes en `localStorage` y cualquier credencial privada en el cliente.
