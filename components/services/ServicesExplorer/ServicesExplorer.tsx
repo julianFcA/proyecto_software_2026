@@ -21,18 +21,18 @@ import {
   INITIAL_CATALOG_FILTERS,
   catalogCategories,
   catalogPriceBounds,
-  filterCatalogServices,
+  filterServiceOfferings,
   parseCatalogPriceInput,
-  sortCatalogServices,
+  sortServiceOfferings,
   type CatalogCategoryCount,
   type CatalogFilterState,
-  type CatalogServiceSort,
+  type CatalogSort,
 } from "@/components/services/catalog";
 import {
   ServiceRequestsApiError,
-  fetchServices,
+  fetchServiceOfferings,
   isAbortError,
-  type ServiceCatalogItem,
+  type ServiceOffering,
 } from "@/lib/service-requests-api";
 import { cn } from "@/lib/cn";
 
@@ -63,28 +63,30 @@ const ERROR_BANNER_CLASSES =
 /**
  * Catálogo de Services con su lógica de cliente. El flujo de datos es:
  *
- * `GET /api/services` (catálogo activo de MongoDB) → búsqueda/categoría →
- * filtros de precio del sidebar → ordenamiento → paginación → cards`.
+ * `GET /api/service-offerings` (ofertas activas `ProviderService` con su
+ * servicio y su proveedor) → búsqueda/categoría → filtros de precio del
+ * sidebar → ordenamiento → paginación → cards`.
  *
  * El estado (filtros, orden, página, favoritos) es local de la página; no hay
- * persistencia ni librerías de estados externas. Los filtros se limitan a los
- * campos que el DTO real expone (`name`, `category`, `price`).
+ * persistencia ni librería de estados externas. La búsqueda compara el nombre
+ * del servicio y el del proveedor de la oferta; el resto de filtros lee el
+ * lado del DTO que corresponde.
  */
 export default function ServicesExplorer() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const query = searchParams.get("q")?.trim() ?? "";
 
-  /* Catálogo real: carga inicial y reintento explícito. */
-  const [services, setServices] = useState<ServiceCatalogItem[]>([]);
-  const [servicesLoading, setServicesLoading] = useState(true);
-  const [servicesError, setServicesError] = useState<string | null>(null);
-  const [servicesAttempt, setServicesAttempt] = useState(0);
+  /* Catálogo de ofertas: carga inicial y reintento explícito. */
+  const [offerings, setOfferings] = useState<ServiceOffering[]>([]);
+  const [offeringsLoading, setOfferingsLoading] = useState(true);
+  const [offeringsError, setOfferingsError] = useState<string | null>(null);
+  const [offeringsAttempt, setOfferingsAttempt] = useState(0);
 
   const [filters, setFilters] = useState<CatalogFilterState>(
     INITIAL_CATALOG_FILTERS
   );
-  const [sort, setSort] = useState<CatalogServiceSort>("recommended");
+  const [sort, setSort] = useState<CatalogSort>("recommended");
   const [favorites, setFavorites] = useState<readonly string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersPanelRef = useRef<HTMLDivElement>(null);
@@ -100,36 +102,36 @@ export default function ServicesExplorer() {
   );
   const filtersSheetOpen = filtersOpen && !isDesktop;
 
-  /* Catálogo de servicios: carga inicial y reintento explícito. Los estados de
+  /* Catálogo de ofertas: carga inicial y reintento explícito. Los estados de
      carga se activan en el manejador del reintento, no en el cuerpo del
      efecto. */
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchServices(controller.signal)
+    fetchServiceOfferings(controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
 
-        setServices(list);
-        setServicesError(null);
+        setOfferings(list);
+        setOfferingsError(null);
       })
       .catch((cause) => {
         if (!controller.signal.aborted && !isAbortError(cause)) {
-          setServicesError(toCatalogErrorMessage(cause));
+          setOfferingsError(toCatalogErrorMessage(cause));
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setServicesLoading(false);
+        if (!controller.signal.aborted) setOfferingsLoading(false);
       });
 
     return () => controller.abort();
-  }, [servicesAttempt]);
+  }, [offeringsAttempt]);
 
-  const retryServices = () => {
-    setServices([]);
-    setServicesLoading(true);
-    setServicesError(null);
-    setServicesAttempt((attempt) => attempt + 1);
+  const retryOfferings = () => {
+    setOfferings([]);
+    setOfferingsLoading(true);
+    setOfferingsError(null);
+    setOfferingsAttempt((attempt) => attempt + 1);
   };
 
   /* Clave de la combinación activa (búsqueda + filtros + orden): cuando
@@ -156,16 +158,16 @@ export default function ServicesExplorer() {
   /* Facetas derivadas del catálogo cargado (no hay valores de referencia
      hardcodeados). */
   const categories = useMemo(
-    () => catalogCategories(services),
-    [services]
+    () => catalogCategories(offerings),
+    [offerings]
   );
-  const priceBounds = useMemo(() => catalogPriceBounds(services), [services]);
+  const priceBounds = useMemo(() => catalogPriceBounds(offerings), [offerings]);
 
   /* Búsqueda + filtros combinados + ordenamiento. */
   const filtered = useMemo(
     () =>
-      sortCatalogServices(
-        filterCatalogServices(services, {
+      sortServiceOfferings(
+        filterServiceOfferings(offerings, {
           query,
           category: filters.category,
           priceMin,
@@ -173,13 +175,13 @@ export default function ServicesExplorer() {
         }),
         sort
       ),
-    [services, query, filters.category, priceMin, priceMax, sort]
+    [offerings, query, filters.category, priceMin, priceMax, sort]
   );
 
   /* Conteo por categoría: respeta el resto de filtros pero no la categoría,
      para que la faceta muestre cuántos resultados aporta cada opción. */
   const categoryCounts = useMemo<CatalogCategoryCount[]>(() => {
-    const base = filterCatalogServices(services, {
+    const base = filterServiceOfferings(offerings, {
       query,
       category: ALL_CATEGORIES,
       priceMin,
@@ -188,16 +190,17 @@ export default function ServicesExplorer() {
 
     return categories.map((category) => ({
       category,
-      count: base.filter((service) => service.category === category).length,
+      count: base.filter((offering) => offering.service.category === category)
+        .length,
     }));
-  }, [services, categories, query, priceMin, priceMax]);
+  }, [offerings, categories, query, priceMin, priceMax]);
 
   const totalPages = Math.max(
     1,
     Math.ceil(filtered.length / CATALOG_PAGE_SIZE)
   );
   const currentPage = Math.min(page, totalPages);
-  const visibleServices = filtered.slice(
+  const visibleOfferings = filtered.slice(
     (currentPage - 1) * CATALOG_PAGE_SIZE,
     currentPage * CATALOG_PAGE_SIZE
   );
@@ -211,7 +214,7 @@ export default function ServicesExplorer() {
     setFilters((current) => ({ ...current, ...patch }));
   };
 
-  const handleSortChange = (nextSort: CatalogServiceSort) => {
+  const handleSortChange = (nextSort: CatalogSort) => {
     setSort(nextSort);
   };
 
@@ -267,20 +270,20 @@ export default function ServicesExplorer() {
 
   /* Carga y error del catálogo: estados completos antes que facetas a medias
      (sin conteos ni precios de relleno). */
-  if (servicesError) {
+  if (offeringsError) {
     return (
       <div role="alert" className={ERROR_BANNER_CLASSES}>
-        <p>{servicesError}</p>
+        <p>{offeringsError}</p>
         <Button
           type="secondary"
           label="Reintentar catálogo"
-          onClick={retryServices}
+          onClick={retryOfferings}
         />
       </div>
     );
   }
 
-  if (servicesLoading) {
+  if (offeringsLoading) {
     return (
       <div
         aria-hidden="true"
@@ -388,7 +391,7 @@ export default function ServicesExplorer() {
           />
 
           <ServicesGrid
-            services={visibleServices}
+            offerings={visibleOfferings}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}
             onClearFilters={handleClearFilters}

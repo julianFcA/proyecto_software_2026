@@ -566,7 +566,7 @@ ServiceRequest
 └── serviceId  → Service
 ```
 
-La estructura de `ServiceRequest` no cambia en esta etapa. La existencia de `providerServices` permitirá validar posteriormente que el proveedor seleccionado realmente ofrece el servicio solicitado.
+La relación se valida en la creación (`POST /api/service-requests` comprueba que el proveedor ofrece el servicio) y, desde el catálogo de ofertas, también alimenta la lectura pública: `/services` lista **ofertas** (`GET /api/service-offerings`, `lib/repositories/service-offerings.ts`), una por relación activa enriquecida con su `Service` y su `Provider`, todos con `active: true`. El `id` público de cada oferta es el `_id` de la relación; las relaciones huérfanas (con servicio o proveedor inexistente o inactivo) no se exponen. Ninguna información del proveedor se duplica dentro de `Service`: el join se resuelve en lectura.
 
 ---
 
@@ -633,7 +633,7 @@ El seed deberá:
 
 1. Conectarse a MongoDB.
 2. Crear o actualizar los servicios predeterminados.
-3. Crear o actualizar los proveedores predeterminados.
+3. Crear o actualizar los proveedores predeterminados, incluido su `businessName` (nombre comercial corto y coherente con `name`) que muestra el catálogo de ofertas.
 4. Crear o actualizar las relaciones `providerServices` de los proveedores predeterminados.
 5. Evitar duplicados cuando sea ejecutado nuevamente, incluido el par `providerId + serviceId`.
 6. Informar en consola el resultado de la operación.

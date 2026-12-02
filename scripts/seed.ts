@@ -183,12 +183,15 @@ const SERVICES_SEED: readonly SeedService[] = [
 /**
  * Proveedores iniciales. Se reutilizan los proveedores del catálogo del
  * frontend (`data/services.json`): nombre, ciudad, dirección, calificación y
- * número de reseñas salen de esos datos. `phone` y `email` no existen en el
- * catálogo actual, así que se omiten en lugar de inventarlos.
+ * número de reseñas salen de esos datos. `businessName` es el nombre
+ * comercial (corto, coherente con `name`) que muestra la UI del catálogo de
+ * ofertas. `phone` y `email` no existen en el catálogo actual, así que se
+ * omiten en lugar de inventarlos.
  */
 const PROVIDERS_SEED: readonly SeedProvider[] = [
   {
     name: "Clínica Veterinaria Oliva",
+    businessName: "Clínica Oliva",
     description:
       "Atención cercana y medicina preventiva para perros y gatos, con seguimiento de cada tratamiento.",
     address: "Calle 85 #12-34",
@@ -199,6 +202,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Centro Veterinario San Rafael",
+    businessName: "San Rafael Veterinaria",
     description:
       "Consultas y vacunación con un equipo que acompaña a la mascota en cada etapa de su vida.",
     address: "Calle 30 #43-25",
@@ -209,6 +213,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Hospital Veterinario del Norte",
+    businessName: "Hospital del Norte",
     description:
       "Diagnóstico por imagen y medicina preventiva para casos que necesitan seguimiento.",
     address: "Calle 116 #21-08",
@@ -219,6 +224,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Happy Paws Grooming",
+    businessName: "Happy Paws",
     description:
       "Peluquería con baño y corte adaptados a la raza, el pelaje y la piel de cada mascota.",
     address: "Calle 85 #12-34",
@@ -229,6 +235,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Peluquería Patitas Felices",
+    businessName: "Patitas Felices",
     description:
       "Estética canina y felina con productos suaves y trato tranquilo.",
     address: "Calle 9 #46-30",
@@ -239,6 +246,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Paseo diario con Milo",
+    businessName: "Paseos con Milo",
     description:
       "Paseos supervisados con reporte del recorrido y atención a las rutinas de la mascota.",
     address: "Calle 72 #10-34",
@@ -249,6 +257,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Adiestramiento Canino Pro",
+    businessName: "Canino Pro",
     description:
       "Entrenamiento con refuerzo positivo para la convivencia diaria en casa.",
     address: "Calle 85 #12-34",
@@ -259,6 +268,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Guardería Huellitas",
+    businessName: "Huellitas",
     description:
       "Guardería diurna con juego, descanso y alimentación en un espacio seguro.",
     address: "Carrera 7 #71-21",
@@ -269,6 +279,7 @@ const PROVIDERS_SEED: readonly SeedProvider[] = [
   },
   {
     name: "Pet Sitter de Confianza",
+    businessName: "Confianza Pet Sitting",
     description:
       "Cuidado en el domicilio del propietario para mantener las rutinas de la mascota.",
     address: "Carrera 43A #1-50",

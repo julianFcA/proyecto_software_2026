@@ -3,6 +3,7 @@ import ArrowUpRight from "@/components/icons/arrow-up-right";
 import HeartHandshake from "@/components/icons/heart-handshake";
 import MapPin from "@/components/icons/map-pin";
 import Star from "@/components/icons/star";
+import { providerSlug } from "@/components/services/catalog";
 import type { ProviderCatalogItem } from "@/lib/service-requests-api";
 
 export interface ServiceProviderCardProps {
@@ -12,15 +13,14 @@ export interface ServiceProviderCardProps {
 }
 
 /**
- * Ficha de un proveedor real del catálogo (`GET /api/providers?serviceId=`):
- * nombre comercial, razón social cuando difiere, calificación y ciudad con
- * dirección, todo opcional según el DTO. El proveedor se identifica por su
- * `id`; los nombres solo se muestran.
+ * Ficha de un proveedor real del catálogo: nombre comercial, razón social
+ * cuando difiere, calificación y ciudad con dirección, todo opcional según el
+ * DTO. El proveedor se identifica por su `id`; los nombres solo se muestran.
  *
  * "Conocer al proveedor" mantiene el destino de siempre (`/providers/[slug]`,
- * ruta aún no migrada — ver `docs/architecture.md`). El slug se calcula con el
- * mismo criterio que `providerSlug` de `lib/services.ts`, declarado aquí para
- * no arrastrar el catálogo legacy al bundle del cliente.
+ * ruta aún no migrada — ver `docs/architecture.md`). El slug se calcula con
+ * `providerSlug` del módulo del catálogo para no arrastrar el catálogo legacy
+ * al bundle del cliente.
  */
 export default function ServiceProviderCard({
   provider,
@@ -88,14 +88,4 @@ export default function ServiceProviderCard({
       </Link>
     </div>
   );
-}
-
-/** Mismo criterio que `providerSlug` (`lib/services.ts`, legacy). */
-function providerSlug(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }

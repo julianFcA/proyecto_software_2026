@@ -1,6 +1,6 @@
 /**
  * Cliente de las APIs de catálogo y solicitudes que consumen
- * `/services/request`, `/requests` y `/requests/[id]`.
+ * `/services`, `/services/request`, `/requests` y `/requests/[id]`.
  *
  * El navegador solo envía referencias (`petId`, `serviceId`, `providerId`) y
  * los datos propios de la solicitud; la sesión HTTP-only identifica al usuario
@@ -37,6 +37,32 @@ export type ServiceRequestStatus =
   | "confirmed"
   | "completed"
   | "cancelled";
+
+/** Proveedor dentro de una oferta del catálogo (`GET /api/service-offerings`). */
+export interface ServiceOfferingProvider {
+  id: string;
+  name: string;
+  businessName?: string;
+  address?: string;
+  city?: string;
+  imageUrl?: string;
+  rating?: number;
+  reviewCount?: number;
+}
+
+/**
+ * Oferta del catálogo: una relación activa `ProviderService` enriquecida con
+ * su servicio y su proveedor.
+ *
+ * `id` es el `_id` de la relación (`providerServices`), no el del servicio: el
+ * catálogo de `/services` lista ofertas, no servicios sueltos. La UI
+ * transporta el par `service.id + provider.id` en la navegación.
+ */
+export interface ServiceOffering {
+  id: string;
+  service: ServiceCatalogItem;
+  provider: ServiceOfferingProvider;
+}
 
 export interface ServiceRequestDto {
   id: string;
@@ -291,6 +317,59 @@ export async function fetchProviders(
   return data.providers
     .map(toProvider)
     .filter((provider): provider is ProviderCatalogItem => provider !== null);
+}
+
+function toServiceOfferingProvider(
+  value: unknown
+): ServiceOfferingProvider | null {
+  if (!isRecord(value)) return null;
+
+  if (typeof value.id !== "string" || typeof value.name !== "string") {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    name: value.name,
+    businessName: optionalString(value.businessName),
+    address: optionalString(value.address),
+    city: optionalString(value.city),
+    imageUrl: optionalString(value.imageUrl),
+    rating: optionalNumber(value.rating),
+    reviewCount: optionalNumber(value.reviewCount),
+  };
+}
+
+function toServiceOffering(value: unknown): ServiceOffering | null {
+  if (!isRecord(value)) return null;
+
+  if (typeof value.id !== "string") return null;
+
+  const service = toService(value.service);
+  const provider = toServiceOfferingProvider(value.provider);
+
+  if (!service || !provider) return null;
+
+  return { id: value.id, service, provider };
+}
+
+/** `GET /api/service-offerings` — ofertas activas del catálogo de `/services`. */
+export async function fetchServiceOfferings(
+  signal?: AbortSignal
+): Promise<ServiceOffering[]> {
+  const data = await requestJson("/api/service-offerings", {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!isRecord(data) || !Array.isArray(data.offerings)) {
+    throw new ServiceRequestsApiError("Respuesta inesperada del servidor.", 500);
+  }
+
+  return data.offerings
+    .map(toServiceOffering)
+    .filter((offering): offering is ServiceOffering => offering !== null);
 }
 
 /** `GET /api/service-requests` — solicitudes del usuario autenticado. */

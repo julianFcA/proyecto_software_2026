@@ -4,13 +4,13 @@ import Select from "@/components/ui/Select";
 import X from "@/components/icons/x";
 import {
   CATALOG_SORT_OPTIONS,
-  type CatalogServiceSort,
+  type CatalogSort,
 } from "@/components/services/catalog";
 
 export interface ServicesToolbarProps {
   resultCount: number;
-  sort: CatalogServiceSort;
-  onSortChange: (sort: CatalogServiceSort) => void;
+  sort: CatalogSort;
+  onSortChange: (sort: CatalogSort) => void;
   /** Término de búsqueda activo (llega desde el Navbar vía `?q=`). */
   query: string;
   onClearQuery: () => void;

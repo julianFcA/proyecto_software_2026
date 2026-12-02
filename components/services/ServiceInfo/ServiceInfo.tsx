@@ -1,6 +1,3 @@
-"use client";
-
-import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Clock3 from "@/components/icons/clock-3";
 import ShieldCheck from "@/components/icons/shield-check";
@@ -14,29 +11,31 @@ import type {
 
 export interface ServiceInfoProps {
   service: ServiceCatalogItem;
-  /** Proveedores activos que ofrecen el servicio. */
-  providers: readonly ProviderCatalogItem[];
+  /**
+   * Proveedor de la oferta, decidido por la URL (`?providerId=`) o resuelto
+   * sin ambigüedad cuando el servicio tiene un único proveedor activo.
+   */
+  selectedProvider?: ProviderCatalogItem;
+  /** Otros proveedores activos del mismo servicio (información secundaria). */
+  otherProviders: readonly ProviderCatalogItem[];
 }
 
 /**
  * Columna derecha del detalle (catálogo real): categoría, título, descripción
- * larga, duración, proveedores del servicio y CTA hacia Solicitar Servicio.
+ * larga, duración, proveedor de la oferta y CTA hacia Solicitar Servicio.
  *
- * El CTA transporta la selección completa por URL:
+ * No hay selector: la navegación desde una card ya trae al proveedor
+ * (`?providerId=`), y sin él la página solo muestra los disponibles como
+ * enlaces (`ServiceProviders`). El CTA transporta la oferta completa por URL:
  * `/services/request?serviceId=<ObjectId>&providerId=<ObjectId>`, de modo que
- * el formulario recibe el servicio y el proveedor ya elegidos. Sin proveedor
- * elegido (0 disponibles o varios sin selección) el botón queda deshabilitado.
+ * el formulario recibe el servicio y el proveedor ya elegidos. Sin oferta
+ * elegida (0 disponibles o varios sin elección) el botón queda deshabilitado.
  */
-export default function ServiceInfo({ service, providers }: ServiceInfoProps) {
-  /* Un único proveedor queda seleccionado de entrada; con varios, la selección
-     es explícita y con ninguno no hay selección posible. */
-  const [providerId, setProviderId] = useState(() =>
-    providers.length === 1 ? providers[0].id : ""
-  );
-
-  const selectedProvider = providers.find(
-    (provider) => provider.id === providerId
-  );
+export default function ServiceInfo({
+  service,
+  selectedProvider,
+  otherProviders,
+}: ServiceInfoProps) {
   const requestHref = selectedProvider
     ? `/services/request?serviceId=${service.id}&providerId=${selectedProvider.id}`
     : null;
@@ -75,9 +74,9 @@ export default function ServiceInfo({ service, providers }: ServiceInfoProps) {
       ) : null}
 
       <ServiceProviders
-        providers={providers}
-        selectedProviderId={providerId}
-        onSelect={setProviderId}
+        service={service}
+        selectedProvider={selectedProvider}
+        otherProviders={otherProviders}
       />
 
       <ServiceAvailability />

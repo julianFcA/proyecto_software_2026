@@ -24,35 +24,52 @@ export const metadata: Metadata = {
 
 interface ServiceDetailPageProps {
   params: Promise<{ serviceId: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
 /** Mismo criterio que `parseObjectId` (`ObjectId` de 24 hexadecimales). */
 const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
+function readSingleParam(
+  value: string | string[] | undefined
+): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
 /**
- * Detalle de un servicio real (`/services/[serviceId]`).
+ * Detalle de una oferta real (`/services/[serviceId]?providerId=<ObjectId>`).
  *
  * Solo composición: el shell (Aside + Navbar + main) lo aporta `AppLayout`
  * (`app/(app)/layout.tsx`) y cada bloque vive en `components/services/`. El
- * `serviceId` es el ObjectId del catálogo maestro (MongoDB): se resuelve con
- * los repositorios existentes (`findActiveServiceById`) y se serializa con el
- * DTO de `GET /api/services` (`toServiceResponse`); los proveedores activos
- * del servicio se resuelven con `findActiveProvidersByServiceId` y el DTO de
- * `GET /api/providers` (`toProviderResponse`).
+ * `serviceId` es el ObjectId del catálogo maestro (MongoDB) y el
+ * `?providerId` el del proveedor de la oferta que originó la navegación
+ * (la card lo transporta siempre): se resuelven con los repositorios
+ * existentes (`findActiveServiceById` + `findActiveProvidersByServiceId`, que
+ * exige la relación `providerServices` activa) y se serializan con los DTO de
+ * las APIs (`toServiceResponse`/`toProviderResponse`).
  *
- * Un `serviceId` que no sea un ObjectId válido, o un servicio inexistente o
- * inactivo, responde 404 (`notFound()`); no existe fallback al catálogo
- * legacy. Con Cache Components el shell prerenderizado se envía antes de la
+ * Una combinación inválida —IDs que no son ObjectId, servicio inexistente o
+ * inactivo, o un proveedor sin relación activa con el servicio— responde 404
+ * (`notFound()`): nunca se muestra una oferta que no corresponde. Sin
+ * `?providerId` solo se resuelve el proveedor cuando el servicio tiene
+ * exactamente uno activo; con varios, el detalle lista las ofertas disponibles
+ * como enlaces y no elige ninguna en silencio.
+ *
+ * Con Cache Components el shell prerenderizado se envía antes de la
  * comprobación, así que el estado HTTP queda en `200` con la UI not-found en
  * stream y `noindex` (semántica documentada de Next 16 y mismo criterio que
  * `/providers/[id]/direccion`). La ruta es dinámica: los IDs viven en la base
  * de datos, así que no hay `generateStaticParams` y `connection()` fija el
  * acceso como de request-time antes de consultar los repositorios.
  *
- * El `Suspense` es necesario porque `params` es dinámico con Cache Components
- * (Next 16): el fallback reproduce la estructura de dos columnas.
+ * El `Suspense` es necesario porque `params`/`searchParams` son dinámicos con
+ * Cache Components (Next 16): el fallback reproduce la estructura de dos
+ * columnas.
  */
-export default function ServiceDetailPage({ params }: ServiceDetailPageProps) {
+export default function ServiceDetailPage({
+  params,
+  searchParams,
+}: ServiceDetailPageProps) {
   return (
     <Suspense
       fallback={
@@ -68,12 +85,15 @@ export default function ServiceDetailPage({ params }: ServiceDetailPageProps) {
         </div>
       }
     >
-      <ServiceDetail params={params} />
+      <ServiceDetail params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function ServiceDetail({ params }: ServiceDetailPageProps) {
+async function ServiceDetail({
+  params,
+  searchParams,
+}: ServiceDetailPageProps) {
   /* El detalle lee el catálogo de MongoDB en cada request. `connection()`
      detiene el prerender antes de tocar la base (patrón de Cache Components,
      igual que `getCurrentUser()` del layout): los repositorios calculan
@@ -82,8 +102,22 @@ async function ServiceDetail({ params }: ServiceDetailPageProps) {
   await connection();
 
   const { serviceId } = await params;
+  const { providerId: requestedProviderId } = await searchParams;
 
   if (!OBJECT_ID_PATTERN.test(serviceId)) notFound();
+
+  /* Un `?providerId` presente pero inválido no es una oferta: 404. */
+  const requestedProvider = readSingleParam(requestedProviderId);
+  const requestedProviderObjectId =
+    requestedProvider !== undefined
+      ? OBJECT_ID_PATTERN.test(requestedProvider)
+        ? new ObjectId(requestedProvider)
+        : null
+      : null;
+
+  if (requestedProvider !== undefined && !requestedProviderObjectId) {
+    notFound();
+  }
 
   const objectId = new ObjectId(serviceId);
   const [service, providers] = await Promise.all([
@@ -93,8 +127,32 @@ async function ServiceDetail({ params }: ServiceDetailPageProps) {
 
   if (!service) notFound();
 
+  /* El proveedor de la oferta debe pertenecer a la lista activa del servicio:
+     eso valida a la vez que el proveedor está activo y que la relación
+     `providerServices` existe y está activa. Sin `?providerId`, solo un
+     proveedor único se resuelve de forma determinística. */
+  const selectedProvider =
+    requestedProviderObjectId !== null
+      ? (providers.find((provider) =>
+          provider._id.equals(requestedProviderObjectId)
+        ) ?? null)
+      : providers.length === 1
+        ? providers[0]
+        : null;
+
+  if (requestedProviderObjectId !== null && !selectedProvider) notFound();
+
+  const otherProviders = selectedProvider
+    ? providers.filter(
+        (provider) => !provider._id.equals(selectedProvider._id)
+      )
+    : providers;
+
   const serviceDto: ServiceCatalogItem = toServiceResponse(service);
-  const providerDtos: ProviderCatalogItem[] = providers.map(toProviderResponse);
+  const selectedProviderDto: ProviderCatalogItem | undefined =
+    selectedProvider ? toProviderResponse(selectedProvider) : undefined;
+  const otherProviderDtos: ProviderCatalogItem[] =
+    otherProviders.map(toProviderResponse);
 
   return (
     <div className="flex min-w-0 flex-col gap-6 xl:gap-8">
@@ -109,7 +167,11 @@ async function ServiceDetail({ params }: ServiceDetailPageProps) {
         </div>
 
         <div className="min-w-0 xl:col-start-2 xl:row-start-1">
-          <ServiceInfo service={serviceDto} providers={providerDtos} />
+          <ServiceInfo
+            service={serviceDto}
+            selectedProvider={selectedProviderDto}
+            otherProviders={otherProviderDtos}
+          />
         </div>
 
         <div className="min-w-0 xl:col-start-1 xl:row-start-2">
