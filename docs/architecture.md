@@ -183,7 +183,7 @@ analisis_dise-o_sistema_2026/
 
 Los bloques son Server Components sin estado: los datos son estáticos de referencia, sin backend, autenticación ni lógica real (alcance de la fase).
 
-| `AppLayout` | `children?` | Shell de la app autenticada: `Aside` oscuro de 256px (`md`+, sticky a toda altura), `NavBar` superior a la derecha y `<main>` con el contenido de la ruta. Solo estructura: sin contenido de página, datos ni lógica de autenticación. En mobile el Aside se oculta (sin drawer definido todavía). Las rutas internas futuras lo consumen como `app/(app)/layout.tsx`. El item activo se deriva de `usePathname()` según el `href` de cada ruta |
+| `AppLayout` | `user: PublicUser`, `children?` | Shell de la app autenticada: `Aside` oscuro de 256px (`md`+, sticky a toda altura), `NavBar` superior a la derecha y `<main>` con el contenido de la ruta. Recibe el usuario autenticado desde `app/(app)/layout.tsx` y lo muestra en el bloque de perfil (avatar, nombre y rol) y en el `NavBar`; el perfil abre un menú con el correo y «Cerrar sesión». En mobile el Aside se oculta (sin drawer definido todavía). El item activo se deriva de `usePathname()` según el `href` de cada ruta |
 
 ### Bloques de Mis Mascotas (`components/my-pets/`)
 
@@ -321,3 +321,27 @@ Estado compartido entre secciones (p. ej. categoría seleccionada desde Categori
 3. Verificar intermedios **1024 / 1280 / 1920**.
 4. Comprobar: sin overflow horizontal (`document.documentElement.scrollWidth <= innerWidth`), componentes interactivos operativos, contraste y estados correctos.
 5. `npm run lint` + `npm run build` sin errores.
+
+## 8. Autenticación y rutas privadas
+
+```text
+Browser
+   ↓  cookie HTTP-only `petcare_session`
+getCurrentUser()
+   ↓
+app/(app)/layout.tsx
+   ↓
+AppLayout + páginas privadas
+```
+
+| Capa | Responsabilidad |
+|---|---|
+| `proxy.ts` | Redirección optimista por **presencia** de la cookie. No consulta MongoDB ni valida la sesión: si falta en una ruta privada → `/login`; si existe en `/login` o `/register` → `/dashboard` |
+| `getCurrentUser()` | Validación real en Server Components: hashea el token, busca la sesión vigente y proyecta `PublicUser`. La usa `app/(app)/layout.tsx` |
+| `requireUser()` | Validación real en Route Handlers; responde `401` de forma centralizada |
+
+- `app/(app)/layout.tsx` es la frontera de seguridad del área privada: sin sesión válida redirige a `/login` antes de renderizar `children`.
+- `app/login/page.tsx` y `app/register/page.tsx` redirigen a `/dashboard` si hay sesión válida.
+- `?session=expired` marca el caso «cookie presente pero sesión inválida»: evita un bucle de redirecciones entre el proxy y el layout y permite al proxy eliminar la cookie muerta.
+- La sesión no se duplica en `localStorage`, `sessionStorage` ni un estado global: la cookie HTTP-only es la fuente de verdad.
+- Con `cacheComponents`, `getCurrentUser()` usa `connection()` y el área privada se marca con `instant = false`: la sesión bloquea el render antes de `children`, así que ninguna página privada se serializa sin usuario. Login y register resuelven su comprobación dentro de un `<Suspense>`.

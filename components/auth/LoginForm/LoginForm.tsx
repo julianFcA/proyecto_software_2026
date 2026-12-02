@@ -10,19 +10,16 @@ import Checkbox from "@/components/ui/Checkbox";
 import Input from "@/components/ui/Input";
 import Mail from "@/components/icons/mail";
 import {
-  authenticateUser,
   validateLoginFields,
   type LoginFieldErrors,
-} from "./authenticateUser";
+} from "./loginValidation";
 
 /**
  * Formulario de Login (docs/auth-reference §5.2).
  *
- * Flujo de demostración: validación local de los campos, autenticación
- * simulada (credenciales de prueba en `authenticateUser.ts`) con estado
- * `loading` y redirección a `/dashboard`. El módulo de autenticación está
- * aislado detrás de `authenticateUser`, de modo que puede sustituirse por una
- * petición real sin rehacer el formulario.
+ * Validación local de los campos y `POST /api/auth/login`. La sesión llega
+ * como cookie HTTP-only; el formulario no guarda usuario, token ni contraseña
+ * en el cliente. Tras un `200`, navega a `/dashboard`.
  */
 export default function LoginForm() {
   const router = useRouter();
@@ -62,16 +59,37 @@ export default function LoginForm() {
 
     setLoading(true);
 
-    const result = await authenticateUser({ email, password });
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          remember,
+        }),
+      });
 
-    if (!result.ok) {
+      if (!response.ok) {
+        // 400/401/500 devuelven mensajes seguros para el usuario.
+        const body = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+
+        setLoading(false);
+        setFormError(
+          body?.error ?? "No se pudo iniciar sesión. Inténtalo de nuevo."
+        );
+        return;
+      }
+
+      // Se mantiene el loading hasta que la navegación desmonta la pantalla.
+      router.replace("/dashboard");
+      router.refresh();
+    } catch {
       setLoading(false);
-      setFormError(result.message);
-      return;
+      setFormError("No se pudo conectar con el servidor. Inténtalo de nuevo.");
     }
-
-    // Se mantiene el loading hasta que la navegación desmonta la pantalla.
-    router.push("/dashboard");
   };
 
   return (

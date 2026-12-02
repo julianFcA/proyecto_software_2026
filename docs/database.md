@@ -1,0 +1,672 @@
+# Database — PetCare
+
+## 1. Propósito
+
+Este documento define la estructura de datos de PetCare y funciona como fuente de verdad para la implementación de MongoDB, las API de Next.js y los componentes que consumen información de la base de datos.
+
+Cualquier cambio en los modelos, relaciones, campos o reglas de datos debe reflejarse primero en este documento antes de implementarse en el código.
+
+---
+
+## 2. Tecnología
+
+- **Base de datos:** MongoDB
+- **Proveedor:** MongoDB Atlas
+- **Acceso:** MongoDB Node.js Driver
+- **API:** Next.js Route Handlers
+- **Identificador:** MongoDB `ObjectId`
+- **Validación:** se utilizarán esquemas de validación para los datos recibidos por la API.
+
+---
+
+## 3. Entidades
+
+PetCare utilizará seis entidades principales:
+
+| Entidad | Colección | Propósito | Gestión |
+|---|---|---|---|
+| User | `users` | Usuarios propietarios de mascotas | Dinámica |
+| Pet | `pets` | Mascotas registradas por los usuarios | Dinámica |
+| Service | `services` | Servicios disponibles en PetCare | Seed |
+| Provider | `providers` | Proveedores disponibles para los servicios | Seed |
+| ServiceRequest | `serviceRequests` | Solicitudes de servicios realizadas por usuarios | Dinámica |
+| Session | `sessions` | Sesiones de autenticación (solo el hash del token) | Dinámica |
+
+### 3.1 Datos dinámicos
+
+Las siguientes entidades serán creadas y modificadas mediante la aplicación:
+
+- `User`
+- `Session`
+- `Pet`
+- `ServiceRequest`
+
+### 3.2 Datos predeterminados
+
+Las siguientes entidades serán inicialmente cargadas mediante un script de seed:
+
+- `Service`
+- `Provider`
+
+No se implementará en esta versión un flujo para registrar proveedores ni administrar sus servicios.
+
+---
+
+# 4. Modelo User
+
+## 4.1 Propósito
+
+Representa a una persona registrada en PetCare. En el alcance actual, el usuario corresponde principalmente al propietario de una o varias mascotas.
+
+## 4.2 Colección
+
+```text
+users
+```
+
+## 4.3 Estructura
+
+```ts
+User {
+  _id: ObjectId
+  name: string
+  email: string
+  passwordHash: string
+  phone?: string
+  avatarUrl?: string
+  role: "owner"
+  createdAt: Date
+  updatedAt: Date
+}
+```
+
+## 4.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador único del usuario |
+| `name` | string | Sí | Nombre completo |
+| `email` | string | Sí | Correo electrónico |
+| `passwordHash` | string | Sí | Contraseña almacenada de forma segura |
+| `phone` | string | No | Número telefónico |
+| `avatarUrl` | string | No | URL de la imagen de perfil |
+| `role` | string | Sí | Rol del usuario |
+| `createdAt` | Date | Sí | Fecha de creación |
+| `updatedAt` | Date | Sí | Fecha de última actualización |
+
+### 4.5 Valores permitidos
+
+Actualmente:
+
+```text
+role
+└── owner
+```
+
+El modelo queda preparado para incorporar otros roles posteriormente, pero no se implementarán roles adicionales en esta versión.
+
+---
+
+# 5. Modelo Pet
+
+## 5.1 Propósito
+
+Representa una mascota registrada por un usuario.
+
+## 5.2 Colección
+
+```text
+pets
+```
+
+## 5.3 Estructura
+
+```ts
+Pet {
+  _id: ObjectId
+  ownerId: ObjectId
+  name: string
+  species: "dog" | "cat" | "other"
+  breed?: string
+  birthDate?: Date
+  gender?: "male" | "female"
+  weight?: number
+  photoUrl?: string
+  active: boolean
+  deletedAt?: Date
+  createdAt: Date
+  updatedAt: Date
+}
+```
+
+## 5.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador único de la mascota |
+| `ownerId` | ObjectId | Sí | Referencia al usuario propietario |
+| `name` | string | Sí | Nombre de la mascota |
+| `species` | string | Sí | Especie de la mascota |
+| `breed` | string | No | Raza |
+| `birthDate` | Date | No | Fecha de nacimiento |
+| `gender` | string | No | Sexo de la mascota |
+| `weight` | number | No | Peso de la mascota |
+| `photoUrl` | string | No | URL de la fotografía |
+| `active` | boolean | Sí | Indica si la mascota está activa |
+| `deletedAt` | Date | No | Fecha en que la mascota fue desactivada |
+| `createdAt` | Date | Sí | Fecha de creación |
+| `updatedAt` | Date | Sí | Fecha de última actualización |
+
+### 5.5 Valores permitidos
+
+```text
+species
+├── dog
+├── cat
+└── other
+```
+
+```text
+gender
+├── male
+└── female
+```
+
+### 5.6 Relación
+
+Cada mascota pertenece a un único usuario:
+
+```text
+User 1 ──────── N Pet
+```
+
+La relación se representa mediante:
+
+```text
+pets.ownerId → users._id
+```
+
+### 5.7 Ciclo de vida y eliminación lógica
+
+Las mascotas no se eliminan físicamente de MongoDB. `ServiceRequest` mantiene la referencia `serviceRequests.petId → pets._id` y el historial de solicitudes debe conservarse.
+
+```text
+active: true   → mascota activa
+active: false  → mascota eliminada/desactivada
+deletedAt      → fecha en que fue desactivada
+```
+
+Reglas:
+
+- Al crear una mascota, `active` es `true` y `deletedAt` no se establece.
+- Las consultas y actualizaciones normales consideran únicamente mascotas con `active: true`.
+- Eliminar una mascota significa establecer `active: false` y `deletedAt: new Date()`; el documento permanece en la colección.
+- La reactivación, si alguna vez se necesita, será una operación explícita e independiente.
+- No se eliminan las solicitudes de servicio asociadas a una mascota desactivada.
+
+---
+
+# 6. Modelo Service
+
+## 6.1 Propósito
+
+Representa los servicios disponibles para solicitar dentro de PetCare.
+
+Los servicios serán datos predeterminados y se cargarán mediante un script de seed.
+
+## 6.2 Colección
+
+```text
+services
+```
+
+## 6.3 Estructura
+
+```ts
+Service {
+  _id: ObjectId
+  name: string
+  description: string
+  category: string
+  imageUrl?: string
+  durationMinutes?: number
+  price?: number
+  active: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+```
+
+## 6.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador único del servicio |
+| `name` | string | Sí | Nombre del servicio |
+| `description` | string | Sí | Descripción del servicio |
+| `category` | string | Sí | Categoría del servicio |
+| `imageUrl` | string | No | Imagen representativa |
+| `durationMinutes` | number | No | Duración estimada |
+| `price` | number | No | Precio de referencia |
+| `active` | boolean | Sí | Indica si el servicio está disponible |
+| `createdAt` | Date | Sí | Fecha de creación |
+| `updatedAt` | Date | Sí | Fecha de actualización |
+
+### 6.5 Gestión
+
+No se implementará CRUD administrativo para servicios en esta versión.
+
+Los registros iniciales serán proporcionados mediante:
+
+```text
+scripts/seed.ts
+```
+
+El frontend deberá consumir los servicios mediante la API y no depender directamente de datos hardcodeados en los componentes.
+
+---
+
+# 7. Modelo Provider
+
+## 7.1 Propósito
+
+Representa a los proveedores de servicios disponibles en PetCare.
+
+Los proveedores serán datos predeterminados de demostración.
+
+## 7.2 Colección
+
+```text
+providers
+```
+
+## 7.3 Estructura
+
+```ts
+Provider {
+  _id: ObjectId
+  name: string
+  businessName?: string
+  description: string
+  phone?: string
+  email?: string
+  address?: string
+  city?: string
+  imageUrl?: string
+  rating?: number
+  reviewCount?: number
+  active: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+```
+
+## 7.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador único del proveedor |
+| `name` | string | Sí | Nombre del proveedor o profesional |
+| `businessName` | string | No | Nombre comercial |
+| `description` | string | Sí | Descripción del proveedor |
+| `phone` | string | No | Teléfono |
+| `email` | string | No | Correo electrónico |
+| `address` | string | No | Dirección |
+| `city` | string | No | Ciudad |
+| `imageUrl` | string | No | Imagen del proveedor |
+| `rating` | number | No | Calificación promedio |
+| `reviewCount` | number | No | Número de reseñas |
+| `active` | boolean | Sí | Indica si está disponible |
+| `createdAt` | Date | Sí | Fecha de creación |
+| `updatedAt` | Date | Sí | Fecha de actualización |
+
+### 7.5 Gestión
+
+No se implementará:
+
+- Registro de proveedores.
+- Inicio de sesión de proveedores.
+- Panel administrativo de proveedores.
+- CRUD de proveedores.
+- Gestión de servicios por parte del proveedor.
+
+Los datos iniciales serán cargados mediante el script de seed.
+
+---
+
+# 8. Modelo ServiceRequest
+
+## 8.1 Propósito
+
+Representa una solicitud de servicio realizada por un usuario para una de sus mascotas.
+
+Es la entidad que conecta al usuario, mascota, servicio y proveedor.
+
+## 8.2 Colección
+
+```text
+serviceRequests
+```
+
+## 8.3 Estructura
+
+```ts
+ServiceRequest {
+  _id: ObjectId
+  userId: ObjectId
+  petId: ObjectId
+  serviceId: ObjectId
+  providerId: ObjectId
+  status: "pending" | "confirmed" | "completed" | "cancelled"
+  scheduledAt?: Date
+  notes?: string
+  createdAt: Date
+  updatedAt: Date
+}
+```
+
+## 8.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador de la solicitud |
+| `userId` | ObjectId | Sí | Usuario que realiza la solicitud |
+| `petId` | ObjectId | Sí | Mascota asociada |
+| `serviceId` | ObjectId | Sí | Servicio solicitado |
+| `providerId` | ObjectId | Sí | Proveedor seleccionado |
+| `status` | string | Sí | Estado actual de la solicitud |
+| `scheduledAt` | Date | No | Fecha y hora programada |
+| `notes` | string | No | Observaciones del usuario |
+| `createdAt` | Date | Sí | Fecha de creación |
+| `updatedAt` | Date | Sí | Fecha de última actualización |
+
+## 8.5 Estados
+
+```text
+pending
+confirmed
+completed
+cancelled
+```
+
+### `pending`
+
+La solicitud fue creada y está pendiente de confirmación.
+
+### `confirmed`
+
+La solicitud fue confirmada.
+
+### `completed`
+
+El servicio fue realizado.
+
+### `cancelled`
+
+La solicitud fue cancelada.
+
+---
+
+# 9. Relaciones entre entidades
+
+Las relaciones principales son:
+
+```text
+User
+ │
+ ├───────────────┐
+ │               │
+ │               ▼
+ │              Pet
+ │               │
+ │               │
+ ▼               │
+ServiceRequest ◄─┘
+ │
+ ├──────────────► Service
+ │
+ └──────────────► Provider
+```
+
+En términos de cardinalidad:
+
+```text
+User 1 ──────── N Pet
+
+User 1 ──────── N ServiceRequest
+
+Pet 1 ───────── N ServiceRequest
+
+Service 1 ───── N ServiceRequest
+
+Provider 1 ──── N ServiceRequest
+```
+
+Las relaciones se almacenarán mediante referencias `ObjectId`.
+
+---
+
+# 10. Reglas generales de datos
+
+## 10.1 Identificadores
+
+Todas las entidades utilizarán:
+
+```ts
+_id: ObjectId
+```
+
+No se crearán identificadores numéricos manuales.
+
+## 10.2 Fechas
+
+Los campos de fecha utilizarán:
+
+```ts
+Date
+```
+
+Los campos `createdAt` y `updatedAt` serán administrados por la aplicación.
+
+## 10.3 Referencias
+
+Las relaciones entre documentos utilizarán `ObjectId`.
+
+Ejemplo:
+
+```ts
+ownerId: ObjectId
+```
+
+en lugar de almacenar directamente toda la información del usuario.
+
+## 10.4 Validación
+
+Los datos recibidos mediante la API deberán validarse antes de almacenarse en MongoDB.
+
+La validación deberá impedir:
+
+- Campos obligatorios ausentes.
+- Tipos de datos incorrectos.
+- Valores fuera de los enumerados permitidos.
+- Identificadores inválidos.
+- Datos que no correspondan al usuario autenticado.
+
+---
+
+# 11. Seed de datos
+
+Los datos predeterminados de `Service` y `Provider` se cargarán mediante un script.
+
+Estructura prevista:
+
+```text
+scripts/
+└── seed.ts
+```
+
+El seed deberá:
+
+1. Conectarse a MongoDB.
+2. Crear o actualizar los servicios predeterminados.
+3. Crear o actualizar los proveedores predeterminados.
+4. Evitar duplicados cuando sea ejecutado nuevamente.
+5. Informar en consola el resultado de la operación.
+
+Los datos de seed no deberán estar definidos directamente dentro de los Route Handlers.
+
+---
+
+# 12. Índices
+
+Inicialmente se consideran los siguientes índices:
+
+### Users
+
+```text
+email
+```
+
+Debe ser único para evitar múltiples cuentas con el mismo correo.
+
+### Pets
+
+```text
+ownerId
+```
+
+Permite consultar rápidamente las mascotas de un usuario.
+
+### ServiceRequests
+
+```text
+userId
+petId
+status
+```
+
+Estos índices facilitarán las consultas relacionadas con las solicitudes del usuario y el estado de las solicitudes.
+
+### Sessions
+
+```text
+tokenHash
+```
+
+Debe ser único: identifica una sesión por el hash SHA-256 de su token.
+
+```text
+expiresAt
+```
+
+Índice TTL con `expireAfterSeconds: 0`. Es únicamente limpieza automática: la aplicación comprueba la expiración en cada lectura, porque MongoDB puede tardar en eliminar los documentos vencidos.
+
+```text
+userId
+```
+
+Permite invalidar todas las sesiones de un usuario (cerrar sesión en todos los dispositivos o cambio de contraseña).
+
+---
+
+# 13. Principios de implementación
+
+Los siguientes principios deben mantenerse al implementar la base de datos:
+
+1. Los modelos representan datos del dominio y no elementos visuales de la interfaz.
+2. El frontend no debe conectarse directamente a MongoDB.
+3. MongoDB debe ser accedido únicamente desde el servidor.
+4. Las API de Next.js serán responsables de recibir y validar las solicitudes.
+5. Los datos de `Service` y `Provider` serán administrados inicialmente mediante seed.
+6. Los datos de `Pet` y `ServiceRequest` serán dinámicos.
+7. No se implementará un flujo de proveedores en esta versión.
+8. No se deben duplicar innecesariamente datos entre documentos relacionados.
+9. Los cambios estructurales de los modelos deben actualizar primero este documento.
+10. Los componentes del frontend deben consumir la API y no depender directamente de la estructura interna de MongoDB.
+
+---
+
+# 14. Alcance actual
+
+La primera implementación de la base de datos tendrá como objetivo soportar:
+
+- Registro y autenticación básica de usuarios.
+- Registro, consulta, actualización y eliminación de mascotas.
+- Consulta de servicios disponibles.
+- Consulta de proveedores disponibles.
+- Creación de solicitudes de servicio.
+- Consulta de solicitudes del usuario.
+- Actualización del estado de las solicitudes.
+
+No forman parte del alcance actual:
+
+- Registro de proveedores.
+- Autenticación de proveedores.
+- Panel administrativo.
+- Gestión de proveedores.
+- Creación de servicios por proveedores.
+- Gestión de disponibilidad real de proveedores.
+- Sistema de pagos.
+- Sistema real de reseñas.
+- Notificaciones externas.
+
+---
+
+# 15. Modelo Session
+
+## 15.1 Propósito
+
+Representa una sesión de autenticación activa. Es la entidad que permite mantener al usuario autenticado entre peticiones y revocar su acceso antes de que caduque.
+
+## 15.2 Colección
+
+```text
+sessions
+```
+
+## 15.3 Estructura
+
+```ts
+Session {
+  _id: ObjectId
+  userId: ObjectId
+  tokenHash: string
+  expiresAt: Date
+  createdAt: Date
+  userAgent?: string
+}
+```
+
+## 15.4 Campos
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---:|---|
+| `_id` | ObjectId | Sí | Identificador único de la sesión |
+| `userId` | ObjectId | Sí | Referencia al usuario propietario de la sesión |
+| `tokenHash` | string | Sí | SHA-256 (hex) del token de sesión |
+| `expiresAt` | Date | Sí | Fecha en que la sesión deja de ser válida |
+| `createdAt` | Date | Sí | Fecha de creación de la sesión |
+| `userAgent` | string | No | Agente del cliente que abrió la sesión |
+
+## 15.5 Relación
+
+Cada sesión pertenece a un único usuario:
+
+```text
+User 1 ──────── N Session
+```
+
+La relación se representa mediante:
+
+```text
+sessions.userId → users._id
+```
+
+## 15.6 Reglas
+
+- El token de sesión es aleatorio (32 bytes) y se envía al navegador únicamente en una cookie HTTP-only.
+- En la colección se almacena solo `tokenHash`; el token original nunca se persiste.
+- Las sesiones se validan comparando el hash del token recibido y comprobando `expiresAt > ahora`.
+- El TTL de `expiresAt` es solo limpieza automática; no sustituye la comprobación de expiración de la aplicación.
+- Cerrar sesión elimina el documento de la sesión, además de borrar la cookie.
+- `userAgent` es informativo y opcional.

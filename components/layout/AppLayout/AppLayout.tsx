@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import Aside from "@/components/ui/Aside/Aside";
 import NavBar from "@/components/ui/NavBar/NavBar";
 import NavigationItem from "@/components/ui/NavigationItem/NavigationItem";
-import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
 import PawPrint from "@/components/icons/paw-print";
 import HouseHeart from "@/components/icons/house-heart";
@@ -15,8 +14,10 @@ import ClipboardList from "@/components/icons/clipboard-list";
 import Heart from "@/components/icons/heart";
 import Bell from "@/components/icons/bell";
 import Moon from "@/components/icons/moon";
-import ChevronRight from "@/components/icons/chevron-right";
 import AppSearchForm from "@/components/layout/AppLayout/AppSearchForm";
+import type { PublicUser } from "@/lib/auth/public-user";
+
+import UserMenu, { UserAvatar } from "./UserMenu";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -39,7 +40,9 @@ const APP_NAV_ITEMS: readonly AppNavItem[] = [
 ];
 
 export interface AppLayoutProps {
-  /** Contenido de la página autenticada. Vacío en esta fase. */
+  /** Usuario autenticado, validado por `app/(app)/layout.tsx`. */
+  user: PublicUser;
+  /** Contenido de la página autenticada. */
   children?: ReactNode;
 }
 
@@ -48,15 +51,16 @@ export interface AppLayoutProps {
  * `NavBar` superior y `<main>` con el contenido de la ruta.
  *
  * Solo estructura global (sombreado/bordes/tokens del design system): no
- * contiene contenido de Dashboard, datos ni lógica de autenticación. Las
- * páginas internas futuras se pintan mediante `children`.
+ * contiene contenido de Dashboard ni datos. El usuario autenticado llega como
+ * prop desde el layout del servidor; las páginas internas se pintan mediante
+ * `children`.
  *
  * Desktop/Tablet (`md`+): Aside fijo de 256px a toda altura (`sticky`), Navbar
  * a la derecha ocupando el ancho restante y contenido con padding 24 → 48.
  * Mobile: el Aside se oculta (no hay drawer definido todavía) y el Navbar
  * conserva búsqueda + acciones sin overflow horizontal.
  */
-export default function AppLayout({ children }: AppLayoutProps) {
+export default function AppLayout({ user, children }: AppLayoutProps) {
   const pathname = usePathname();
 
   return (
@@ -122,22 +126,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
             </a>
           </div>
 
-          <a
-            href="#"
-            className="flex items-center gap-3 border-t border-white/13 pt-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-surface"
-          >
-            <Avatar size={40} initials="AM" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-control-sm font-bold text-surface">
-                Andrea Molina
-              </span>
-              <span className="text-note text-footer-text">Propietaria</span>
-            </span>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 shrink-0 text-footer-text"
-            />
-          </a>
+          <UserMenu user={user} />
         </div>
       </Aside>
 
@@ -162,7 +151,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 label="Notificaciones"
                 leftIcon={<Bell aria-hidden="true" className="size-5" />}
               />
-              <Avatar size={40} initials="AM" />
+              <UserAvatar user={user} />
             </div>
           }
         />
