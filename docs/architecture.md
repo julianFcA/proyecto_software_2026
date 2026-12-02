@@ -174,16 +174,16 @@ analisis_dise-o_sistema_2026/
 
 | Componente | Props | Comportamiento |
 |---|---|---|
-| `DashboardHeader` | — | Bienvenida (eyebrow + `<h1>` + descripción) |
+| `DashboardHeader` | `name` | Bienvenida con el nombre del usuario autenticado (eyebrow + `<h1>` + descripción) |
 | `DashboardHero` | — | Banner primario con badge, título, descripción, CTA y foto (`next/image`) + sello de confianza |
-| `DashboardStats` | — | Tres cards KPI estáticas (icono, número, etiqueta, chevron) |
-| `UpcomingAppointment` | — | Encabezado AGENDA y tarjeta de la próxima cita (fecha, estado, servicio, hora, ubicación, profesional) |
-| `MyPets` | — | Encabezado FAMILIA, lista de mascotas y `WeeklyTip`; sin CRUD |
+| `DashboardStats` | — | Client Component: tres cards KPI (icono, número, etiqueta, chevron); «Mascotas registradas» usa el conteo real de `usePets` y las métricas sin fuente de verdad muestran «—» |
+| `UpcomingAppointment` | — | Encabezado AGENDA y estado vacío («Aún no tienes citas programadas»); la agenda todavía no existe en la base de datos |
+| `MyPets` | — | Client Component: encabezado FAMILIA, mascotas del usuario desde `usePets`, carga / error con reintento / estado vacío, enlace a `/my-pets` y `WeeklyTip`; sin CRUD |
 | `RecommendedServices` | — | Encabezado PARA ELLOS y cuadrícula 2→1 de servicios |
 | `WeeklyTip` | — | Bloque destacado en `--color-accent-soft` |
 | `DashboardSectionHeader` | `eyebrow`, `title`, `action?` | Encabezado reutilizable de las tarjetas (Bold 12 uppercase + Bold 22 + acción) |
 
-Los bloques son Server Components sin estado: los datos son estáticos de referencia, sin backend, autenticación ni lógica real (alcance de la fase).
+`DashboardHeader`, `DashboardHero`, `UpcomingAppointment`, `RecommendedServices`, `WeeklyTip` y `DashboardSectionHeader` son Server Components. `DashboardStats` y `MyPets` son Client Components que leen `/api/pets` con `usePets` (la sesión HTTP-only identifica al propietario). La página obtiene el usuario con `getCurrentUser()` —compartido con el layout privado mediante `cache()`— y solo pasa su nombre al saludo; no hay otra fuente de identidad. `RecommendedServices` sigue siendo un catálogo de referencia porque `Service`/`Provider` aún no tienen API, y las citas y solicitudes activas no se muestran con datos inventados.
 
 | `AppLayout` | `user: PublicUser`, `children?` | Shell de la app autenticada: `Aside` oscuro de 256px (`md`+, sticky a toda altura), `NavBar` superior a la derecha y `<main>` con el contenido de la ruta. Recibe el usuario autenticado desde `app/(app)/layout.tsx` y lo muestra en el bloque de perfil (avatar, nombre y rol) y en el `NavBar`; el perfil abre un menú con el correo y «Cerrar sesión». En mobile el Aside se oculta (sin drawer definido todavía). El item activo se deriva de `usePathname()` según el `href` de cada ruta |
 
@@ -294,6 +294,7 @@ Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de inte
 | Categories cards | Hover clicable; click selecciona el Tag equivalente en QuickSearch |
 | Services favoritos | Toggle corazón (estado normal ↔ guardado) |
 | Mis Mascotas | Crear, editar y eliminar mascotas contra `/api/pets`; validación en cliente; carga y errores con estado propio; estado vacío sin datos de ejemplo; KPI y bloques inferiores solo con mascotas |
+| Dashboard | Saludo con el nombre de la sesión, conteo de mascotas y lista de mascotas desde `/api/pets`; estados de carga, error con reintento y vacío |
 | Solicitar Servicio | Mascota y servicio desde la colección local y el JSON; validación de fecha/hora; envío simulado que persiste la solicitud en `localStorage`; estado sin mascotas con CTA |
 | Historial de solicitudes | Búsqueda y filtros de estado/fecha aplicados en cliente sobre el historial; estado sin resultados y resumen de paginación dinámico |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |

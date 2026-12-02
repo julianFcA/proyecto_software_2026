@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import DashboardHeader from "@/components/dashboard/DashboardHeader/DashboardHeader";
 import DashboardHero from "@/components/dashboard/DashboardHero/DashboardHero";
 import DashboardStats from "@/components/dashboard/DashboardStats/DashboardStats";
@@ -17,11 +18,20 @@ export const metadata: Metadata = {
  *
  * Solo composición: cada bloque vive en `components/dashboard/` y el área de
  * contenido la aporta `AppLayout` (`app/(app)/layout.tsx`).
+ *
+ * El usuario sale de `getCurrentUser()`: `cache()` lo comparte con el layout
+ * privado, así que no hay una segunda lectura de la sesión ni otra fuente de
+ * identidad. Si no hubiera sesión, el layout ya habría redirigido antes de
+ * renderizar esta página; el `null` solo satisface el tipo.
  */
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const user = await getCurrentUser();
+
+  if (!user) return null;
+
   return (
     <div className="flex flex-col gap-6 xl:gap-8">
-      <DashboardHeader />
+      <DashboardHeader name={user.name} />
       <DashboardHero />
       <DashboardStats />
 
