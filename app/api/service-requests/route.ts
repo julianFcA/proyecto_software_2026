@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { requireUser, UNAUTHENTICATED_MESSAGE } from "@/lib/auth/current-user";
+import type { ServiceRequestDocument } from "@/lib/models";
 import {
   createServiceRequest,
+  findServiceRequestsByUserId,
   validateServiceRequestTarget,
 } from "@/lib/repositories/service-requests";
 
@@ -11,6 +13,95 @@ import {
   parseObjectId,
   readJsonBody,
 } from "./validation";
+
+/**
+ * Representación JSON de una solicitud.
+ *
+ * `ObjectId` se serializa como texto hexadecimal y `Date` como ISO 8601. Se
+ * expone `id` (no `_id`) para mantener un contrato de API estable, y los campos
+ * opcionales solo se incluyen cuando existen.
+ */
+type ServiceRequestResponse = {
+  id: string;
+  userId: string;
+  petId: string;
+  serviceId: string;
+  providerId: string;
+  status: ServiceRequestDocument["status"];
+  scheduledAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+function toServiceRequestResponse(
+  serviceRequest: ServiceRequestDocument
+): ServiceRequestResponse {
+  const response: ServiceRequestResponse = {
+    id: serviceRequest._id.toHexString(),
+    userId: serviceRequest.userId.toHexString(),
+    petId: serviceRequest.petId.toHexString(),
+    serviceId: serviceRequest.serviceId.toHexString(),
+    providerId: serviceRequest.providerId.toHexString(),
+    status: serviceRequest.status,
+    createdAt: serviceRequest.createdAt.toISOString(),
+    updatedAt: serviceRequest.updatedAt.toISOString(),
+  };
+
+  if (serviceRequest.scheduledAt !== undefined) {
+    response.scheduledAt = serviceRequest.scheduledAt.toISOString();
+  }
+
+  if (serviceRequest.notes !== undefined) {
+    response.notes = serviceRequest.notes;
+  }
+
+  return response;
+}
+
+/**
+ * `GET /api/service-requests`
+ *
+ * Devuelve únicamente las solicitudes del usuario autenticado. El propietario
+ * sale de la sesión HTTP-only (`requireUser()`); el cliente no puede pedir las
+ * solicitudes de otra cuenta mediante query params, body ni cabeceras.
+ *
+ * La consulta se delega en `findServiceRequestsByUserId`; el Route Handler no
+ * accede a MongoDB directamente. Sin solicitudes se responde `200` con `[]`.
+ */
+export async function GET() {
+  const auth = await requireUser();
+
+  if (auth.response) return auth.response;
+
+  const userId = parseObjectId(auth.user.id);
+
+  if (!userId) {
+    console.error(
+      "Sesión con un id de usuario que no es un ObjectId válido."
+    );
+
+    return NextResponse.json(
+      { error: "Error inesperado al procesar la solicitud." },
+      { status: 500 }
+    );
+  }
+
+  try {
+    const serviceRequests = await findServiceRequestsByUserId(userId);
+
+    return NextResponse.json(
+      serviceRequests.map(toServiceRequestResponse)
+    );
+  } catch (error) {
+    console.error("GET /api/service-requests", error);
+
+    return NextResponse.json(
+      { error: "Error inesperado al obtener las solicitudes." },
+      { status: 500 }
+    );
+  }
+}
 
 /**
  * `POST /api/service-requests`
