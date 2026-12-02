@@ -81,7 +81,8 @@ analisis_dise-o_sistema_2026/
 │   │   ├── RequestDetailView/      # carga del detalle, relaciones y estados
 │   │   ├── RequestDetailSummary/   # franja primary + ficha de la solicitud
 │   │   ├── RequestDetailNotes/     # notas con estado vacío explícito
-│   │   └── RequestDetailRecord/    # identificador y fechas del servidor
+│   │   ├── RequestDetailRecord/    # identificador y fechas del servidor
+│   │   └── RequestDetailActions/   # acciones PATCH: estado, fecha/hora y notas
 │   ├── services/             # Bloques del catálogo de servicios (app autenticada)
 │   │   ├── ServicesHeader/         # eyebrow + H1 + descripción + bloque de confianza
 │   │   ├── ServiceCategories/      # tabs de categoría (filtran el catálogo)
@@ -120,7 +121,7 @@ analisis_dise-o_sistema_2026/
 │   ├── pet-image-upload.ts   # Cliente de upload de fotos de mascota (validación + firma + Cloudinary)
 │   ├── request-service.ts    # tipos y formateadores del formulario de solicitud
 │   ├── request-history.ts    # fila, estados y filtros del historial de solicitudes
-│   ├── service-requests-api.ts # cliente de catálogo, listado, detalle y creación de solicitudes
+│   ├── service-requests-api.ts # cliente de catálogo, listado, detalle, creación y actualización de solicitudes
 │   ├── storage/
 │   │   └── service-requests.ts # CRUD heredado de solicitudes en `localStorage` (sin uso en creación)
 │   └── services.ts           # tipos del JSON, filtros combinados, ordenamiento y formato
@@ -254,10 +255,11 @@ Server Component de composición (`app/(app)/requests/[id]/page.tsx`): enlace de
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `RequestDetailBack` | — | Enlace "Volver a mis solicitudes" (`/requests`), siempre visible |
-| `RequestDetailView` | `id` | Client Component: carga `GET /api/service-requests/[id]` con la sesión HTTP-only y resuelve `petId`/`serviceId`/`providerId` con `usePets()`, `GET /api/services` y `GET /api/providers?serviceId=`. Estados: carga, error con reintento, no encontrada (`400`/`404`, sin revelar datos de otras cuentas) y éxito. Solo lectura: sin acciones de modificación |
+| `RequestDetailView` | `id` | Client Component: carga `GET /api/service-requests/[id]` con la sesión HTTP-only y resuelve `petId`/`serviceId`/`providerId` con `usePets()`, `GET /api/services` y `GET /api/providers?serviceId=`. Estados: carga, error con reintento, no encontrada (`400`/`404`, sin revelar datos de otras cuentas) y éxito. Aplica cada respuesta del PATCH y refresca el detalle en silencio cuando una mutación choca con el estado real (`400`/`409`) |
 | `RequestDetailSummary` | `request`, `pet?`, `service?`, `provider?` | Card con franja primary (nombre del servicio o "Servicio no disponible") y ficha con mascota, proveedor y fecha/hora (`Sin fecha` sin `scheduledAt`) |
 | `RequestDetailNotes` | `notes?` | Notas de la solicitud con estado vacío explícito ("No se registraron notas…") |
 | `RequestDetailRecord` | `id`, `createdAt`, `updatedAt` | Identificador público y fechas administradas por el servidor, formateadas en local |
+| `RequestDetailActions` | `request`, `onUpdated`, `onRefreshRequest`, `onMissing` | Client Component: acciones del propietario contra `PATCH /api/service-requests/[id]` (`lib/service-requests-api.ts#updateServiceRequest`). `pending`: confirmar, cancelar (confirmación en el `Modal` del kit), editar fecha/hora (`Input` nativos + `toScheduledAtISO`) y notas. `confirmed`: completar, cancelar y editar notas (sin fecha). `completed`/`cancelled`: solo la constatación del estado final, sin acciones. Una sola operación en curso por solicitud (`loading` en el botón activo, resto deshabilitado); errores 400/401/404/409/500/red mostrados tal cual, con recarga del detalle en 400/409 |
 
 Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (badge `RequestStatus`); nunca `approved`/`canceled`. Las relaciones ausentes del catálogo activo muestran "Mascota/Servicio/Proveedor no disponible".
 
@@ -321,7 +323,7 @@ Las mascotas usan la API autenticada (`/api/pets` → MongoDB). El resto de inte
 | Dashboard | Saludo con el nombre de la sesión, conteo de mascotas y lista de mascotas desde `/api/pets`; estados de carga, error con reintento y vacío |
 | Solicitar Servicio | Mascotas, servicios y proveedores desde sus APIs reales; selección por IDs; validación de fecha/hora; `POST /api/service-requests` con estados de carga, error y éxito; estado sin mascotas con CTA |
 | Historial de solicitudes | Solicitudes reales de `GET /api/service-requests`; carga, error con reintento y vacío; búsqueda y filtros de estado/fecha en cliente; resumen de paginación dinámico; chevron hacia el detalle |
-| Detalle de solicitud | `GET /api/service-requests/[id]` con la sesión HTTP-only; carga, error con reintento y estado no encontrada (id inválido, inexistente o de otro usuario); relaciones resueltas con catálogos y mascotas; solo lectura |
+| Detalle de solicitud | `GET /api/service-requests/[id]` con la sesión HTTP-only; carga, error con reintento y estado no encontrada (id inválido, inexistente o de otro usuario); relaciones resueltas con catálogos y mascotas; `PATCH /api/service-requests/[id]` para confirmar, completar, cancelar (con confirmación), editar fecha/hora (`pending`) y editar notas (`pending`/`confirmed`), con loading, bloqueo de doble envío y recarga del detalle en conflictos de estado |
 | Contact form | Validación en cliente: nombre, email (formato), asunto (select), mensaje, checkbox obligatorio; estados Error de Input; botón Loading al enviar (simulado); feedback de éxito (patrón Alert Success) |
 | Footer / enlaces | Hover; hrefs placeholder |
 

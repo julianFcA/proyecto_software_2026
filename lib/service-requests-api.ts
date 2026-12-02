@@ -357,6 +357,44 @@ export async function createServiceRequest(
   return serviceRequest;
 }
 
+/**
+ * Campos que acepta `PATCH /api/service-requests/[id]` (contrato del backend):
+ * únicamente `status`, `scheduledAt` y `notes`. `null` en un campo opcional
+ * significa eliminarlo del documento. El resto (`id`, `userId`, `petId`,
+ * `serviceId`, `providerId`, `createdAt`, `updatedAt`) es inmutable y el
+ * servidor lo rechaza; el propietario sale de la sesión HTTP-only.
+ */
+export interface UpdateServiceRequestInput {
+  status?: ServiceRequestStatus;
+  /** ISO 8601 (texto) o `null` para eliminar la fecha programada. */
+  scheduledAt?: string | null;
+  /** Texto ya recortado o `null` para eliminar las notas. */
+  notes?: string | null;
+}
+
+/** `PATCH /api/service-requests/[id]` — actualizar una solicitud real. */
+export async function updateServiceRequest(
+  id: string,
+  updates: UpdateServiceRequestInput
+): Promise<ServiceRequestDto> {
+  const data = await requestJson(
+    `/api/service-requests/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(updates),
+    }
+  );
+
+  const serviceRequest = toServiceRequest(data);
+
+  if (!serviceRequest) {
+    throw new ServiceRequestsApiError("Respuesta inesperada del servidor.", 500);
+  }
+
+  return serviceRequest;
+}
+
 /** Detectar si un fallo proviene de una petición cancelada. */
 export function isAbortError(cause: unknown): boolean {
   return cause instanceof DOMException && cause.name === "AbortError";

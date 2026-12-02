@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
+import RequestDetailActions from "@/components/requests/RequestDetailActions/RequestDetailActions";
 import RequestDetailNotes from "@/components/requests/RequestDetailNotes/RequestDetailNotes";
 import RequestDetailRecord from "@/components/requests/RequestDetailRecord/RequestDetailRecord";
 import RequestDetailSummary from "@/components/requests/RequestDetailSummary/RequestDetailSummary";
@@ -51,8 +52,10 @@ export interface RequestDetailViewProps {
  * `GET /api/providers?serviceId=`; sin endpoint de agregación nuevo.
  *
  * Estados: carga, error con reintento (sin datos falsos), solicitud no
- * encontrada y éxito con la información real de MongoDB. Solo lectura: no hay
- * acciones de modificación.
+ * encontrada y éxito con la información real de MongoDB. Las acciones de
+ * modificación viven en `RequestDetailActions` (`PATCH
+ * /api/service-requests/[id]`); esta vista aplica cada respuesta exitosa y
+ * refresca el detalle cuando el PATCH choca con el estado actual.
  */
 export default function RequestDetailView({ id }: RequestDetailViewProps) {
   const {
@@ -119,6 +122,26 @@ export default function RequestDetailView({ id }: RequestDetailViewProps) {
     setNotFound(false);
     setAttempt((current) => current + 1);
     void reloadPets();
+  };
+
+  /**
+   * Re-consulta silenciosa del detalle tras un conflicto de estado
+   * (`400`/`409` del PATCH: la operación se rechazó por el estado actual del
+   * documento). Actualiza `request` con el estado real sin pasar por el
+   * estado de carga completo ni re-consultar los catálogos, que no cambian
+   * con un PATCH.
+   */
+  const refreshRequest = async () => {
+    try {
+      setRequest(await fetchServiceRequestById(id));
+    } catch (cause) {
+      if (isRequestUnavailable(cause)) {
+        setNotFound(true);
+      }
+
+      /* En cualquier otro caso el mensaje de la acción permanece visible y
+         el usuario conserva el reintento de la vista general. */
+    }
   };
 
   const combinedError = error ?? petsError;
@@ -195,6 +218,13 @@ export default function RequestDetailView({ id }: RequestDetailViewProps) {
           />
         </div>
       </div>
+
+      <RequestDetailActions
+        request={request}
+        onUpdated={(updated) => setRequest(updated)}
+        onRefreshRequest={() => void refreshRequest()}
+        onMissing={() => setNotFound(true)}
+      />
     </>
   );
 }
