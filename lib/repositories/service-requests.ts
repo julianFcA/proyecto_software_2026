@@ -1,8 +1,9 @@
-import { ObjectId } from "mongodb";
+import { ObjectId, type UpdateFilter } from "mongodb";
 
 import {
   SERVICE_REQUESTS_COLLECTION,
   type ServiceRequestDocument,
+  type ServiceRequestStatus,
 } from "@/lib/models";
 
 import { getDatabase } from "./database";
@@ -26,10 +27,15 @@ export type NewServiceRequest = Omit<
  * Campos que la aplicación puede actualizar en una solicitud.
  * `userId`, `petId`, `serviceId` y `providerId` quedan fuera: una solicitud no
  * cambia de propietario, mascota, servicio ni proveedor.
+ *
+ * `null` en un campo opcional significa eliminarlo del documento (`$unset`),
+ * no almacenar `null`.
  */
-export type ServiceRequestUpdate = Partial<
-  Pick<ServiceRequestDocument, "status" | "scheduledAt" | "notes">
->;
+export type ServiceRequestUpdate = {
+  status?: ServiceRequestStatus;
+  scheduledAt?: Date | null;
+  notes?: string | null;
+};
 
 /** Referencias que debe cumplir una solicitud válida (`docs/database.md` §8). */
 export type ServiceRequestTarget = {
@@ -58,13 +64,6 @@ export type ServiceRequestValidationFailure =
 export type ServiceRequestValidationResult =
   | { valid: true }
   | { valid: false; reason: ServiceRequestValidationFailure };
-
-/** Descarta los campos sin valor para que `$set` no los escriba como `null`. */
-function definedFields<T extends object>(fields: T): Partial<T> {
-  return Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== undefined)
-  ) as Partial<T>;
-}
 
 async function getServiceRequestsCollection() {
   const db = await getDatabase();
@@ -178,9 +177,12 @@ export async function createServiceRequest(
  * mascota, servicio o proveedor. El filtro incluye `userId` para que un usuario
  * no pueda modificar solicitudes ajenas.
  *
+ * `scheduledAt: null` y `notes: null` eliminan el campo con `$unset`; no se
+ * almacena `null`. Solo se escribe si el valor difiere del actual: si no hay
+ * cambios efectivos se devuelve el documento sin modificar `updatedAt`.
+ *
  * Devuelve el documento resultante, o `null` si el `_id` no existe o pertenece
- * a otro usuario. Solo actualiza `updatedAt` cuando hay algún campo que
- * escribir; sin cambios devuelve el documento actual.
+ * a otro usuario.
  */
 export async function updateServiceRequestForUser(
   userId: ObjectId,
@@ -188,15 +190,59 @@ export async function updateServiceRequestForUser(
   updates: ServiceRequestUpdate
 ): Promise<ServiceRequestDocument | null> {
   const requests = await getServiceRequestsCollection();
-  const fields = definedFields(updates);
+  const current = await requests.findOne({ _id: id, userId });
 
-  if (Object.keys(fields).length === 0) {
-    return requests.findOne({ _id: id, userId });
+  if (!current) {
+    return null;
   }
 
-  return requests.findOneAndUpdate(
-    { _id: id, userId },
-    { $set: { ...fields, updatedAt: new Date() } },
-    { returnDocument: "after" }
-  );
+  const fields: Partial<
+    Pick<
+      ServiceRequestDocument,
+      "status" | "scheduledAt" | "notes" | "updatedAt"
+    >
+  > = {};
+  const unsets: Partial<Record<"scheduledAt" | "notes", "">> = {};
+
+  if (updates.status !== undefined && updates.status !== current.status) {
+    fields.status = updates.status;
+  }
+
+  if (updates.scheduledAt !== undefined) {
+    if (updates.scheduledAt === null) {
+      if (current.scheduledAt != null) unsets.scheduledAt = "";
+    } else if (
+      current.scheduledAt == null ||
+      current.scheduledAt.getTime() !== updates.scheduledAt.getTime()
+    ) {
+      fields.scheduledAt = updates.scheduledAt;
+    }
+  }
+
+  if (updates.notes !== undefined) {
+    if (updates.notes === null) {
+      if (current.notes != null) unsets.notes = "";
+    } else if (current.notes !== updates.notes) {
+      fields.notes = updates.notes;
+    }
+  }
+
+  const hasFields = Object.keys(fields).length > 0;
+  const hasUnsets = Object.keys(unsets).length > 0;
+
+  if (!hasFields && !hasUnsets) {
+    return current;
+  }
+
+  const update: UpdateFilter<ServiceRequestDocument> = {
+    $set: { ...fields, updatedAt: new Date() },
+  };
+
+  if (hasUnsets) {
+    update.$unset = unsets;
+  }
+
+  return requests.findOneAndUpdate({ _id: id, userId }, update, {
+    returnDocument: "after",
+  });
 }

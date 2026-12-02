@@ -407,6 +407,84 @@ El servicio fue realizado.
 
 La solicitud fue cancelada.
 
+## 8.6 Reglas de actualización (PATCH)
+
+La actualización de una solicitud se realiza siempre sobre una solicitud existente y del usuario autenticado.
+
+### Campos mutables
+
+```text
+status
+scheduledAt
+notes
+```
+
+### Campos inmutables
+
+```text
+id / _id
+userId
+petId
+serviceId
+providerId
+createdAt
+updatedAt
+```
+
+`id` es la representación pública del `_id`; ambos identifican el mismo documento y no pueden modificarse. `userId` tampoco puede cambiar: una solicitud no se transfiere entre cuentas.
+
+### Transiciones permitidas
+
+```text
+pending → confirmed
+pending → cancelled
+
+confirmed → completed
+confirmed → cancelled
+```
+
+`completed` y `cancelled` son estados terminales: no tienen transiciones de salida.
+
+No se permite:
+
+- `pending → completed`
+- reactivar una solicitud `cancelled`
+- cancelar una solicitud `completed`
+- volver de `confirmed` a `pending`
+
+Enviar el mismo estado actual se considera un no-op: la solicitud conserva su estado y `updatedAt` no se modifica si no hay ningún otro cambio efectivo.
+
+### Reglas de `scheduledAt`
+
+- Solo es editable cuando la solicitud está `pending`.
+- No es editable cuando está `confirmed`, `completed` o `cancelled`.
+- `scheduledAt: null` en estado `pending` elimina la fecha programada del documento.
+- En los demás estados, `scheduledAt: null` se rechaza.
+- No se aplican todavía reglas sobre fechas pasadas.
+
+### Reglas de `notes`
+
+- Es editable cuando la solicitud está `pending` o `confirmed`.
+- No es editable cuando está `completed` o `cancelled`.
+- `notes: null` elimina la nota del documento.
+- Una cadena vacía o compuesta únicamente por espacios se rechaza.
+
+### Autorización
+
+Toda actualización está limitada por la sesión HTTP-only:
+
+```text
+session → userId → requestId
+```
+
+El `userId` nunca se acepta desde el cliente. La búsqueda y la escritura se filtran por `_id + userId`; una solicitud de otro usuario se comporta como inexistente y responde `404`, sin revelar si existe.
+
+### Limitación actual de roles
+
+Actualmente el único rol definido es `owner`. Por ello, en esta iteración las transiciones se autorizan por ownership: el propietario de la solicitud puede aplicar las transiciones permitidas.
+
+La futura introducción de roles de proveedor o administrador podrá restringir transiciones como `confirmed` y `completed`. No se definen roles nuevos en esta etapa.
+
 ---
 
 # 9. Relaciones entre entidades
