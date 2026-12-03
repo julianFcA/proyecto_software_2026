@@ -3,7 +3,6 @@ import ArrowUpRight from "@/components/icons/arrow-up-right";
 import HeartHandshake from "@/components/icons/heart-handshake";
 import MapPin from "@/components/icons/map-pin";
 import Star from "@/components/icons/star";
-import { providerSlug } from "@/components/services/catalog";
 import type { ProviderCatalogItem } from "@/lib/service-requests-api";
 
 export interface ServiceProviderCardProps {
@@ -17,10 +16,9 @@ export interface ServiceProviderCardProps {
  * cuando difiere, calificación y ciudad con dirección, todo opcional según el
  * DTO. El proveedor se identifica por su `id`; los nombres solo se muestran.
  *
- * "Conocer al proveedor" mantiene el destino de siempre (`/providers/[slug]`,
- * ruta aún no migrada — ver `docs/architecture.md`). El slug se calcula con
- * `providerSlug` del módulo del catálogo para no arrastrar el catálogo legacy
- * al bundle del cliente.
+ * "Conocer al proveedor" enlaza al detalle real por ObjectId
+ * (`/providers/<providerId>`); no hay slugs ni identificadores derivados del
+ * nombre.
  */
 export default function ServiceProviderCard({
   provider,
@@ -80,7 +78,7 @@ export default function ServiceProviderCard({
       )}
 
       <Link
-        href={`/providers/${providerSlug(provider.name)}`}
+        href={`/providers/${provider.id}`}
         className="inline-flex w-fit items-center gap-1 text-note font-bold text-primary-600 transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
       >
         Conocer al proveedor

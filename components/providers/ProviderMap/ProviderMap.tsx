@@ -9,14 +9,11 @@ import Check from "@/components/icons/check";
 import ClipboardList from "@/components/icons/clipboard-list";
 import MapPin from "@/components/icons/map-pin";
 import X from "@/components/icons/x";
-import { provider } from "@/components/providers/data";
+import type { ProviderCatalogItem } from "@/lib/service-requests-api";
 
-/** Dirección completa en una línea, tal como se copia al portapapeles. */
-const ADDRESS_TEXT = provider.address.join(", ");
-
-/** Rótulo del marcador: nombre y dirección del proveedor. */
-const MARKER_TITLE = provider.name;
-const MARKER_META = `${provider.address[0]}, ${provider.location}`;
+export interface ProviderMapProps {
+  provider: ProviderCatalogItem;
+}
 
 /** Respaldo para navegadores sin permiso de Clipboard API. */
 function copyWithSelection(text: string): boolean {
@@ -35,10 +32,15 @@ function copyWithSelection(text: string): boolean {
 }
 
 /**
- * Card "Aquí nos encontrarás": mapa mock (`MapPreview`), vista ampliada en el
- * `Modal` del kit, dirección y acción "Copiar" (solo la dirección).
+ * Card "Aquí nos encontrarás": mapa ilustrativo (`MapPreview`), vista
+ * ampliada en el `Modal` del kit, dirección y acción "Copiar" (solo la
+ * dirección).
+ *
+ * La dirección y la ciudad salen de `Provider`; si no hay ninguna de las dos,
+ * la card no se pinta. El mapa sigue siendo una maqueta visual: no consulta
+ * tiles ni APIs de geolocalización.
  */
-export default function ProviderMap() {
+export default function ProviderMap({ provider }: ProviderMapProps) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const mapTitleId = useId();
@@ -61,14 +63,24 @@ export default function ProviderMap() {
     };
   }, [expanded]);
 
+  const addressLines = [provider.address, provider.city].filter(
+    (line): line is string => Boolean(line)
+  );
+
+  if (addressLines.length === 0) return null;
+
+  const displayName = provider.businessName ?? provider.name;
+  const addressText = addressLines.join(", ");
+  const markerMeta = addressLines.join(" · ");
+
   async function handleCopy() {
     let copiedOk = false;
 
     try {
-      await navigator.clipboard.writeText(ADDRESS_TEXT);
+      await navigator.clipboard.writeText(addressText);
       copiedOk = true;
     } catch {
-      copiedOk = copyWithSelection(ADDRESS_TEXT);
+      copiedOk = copyWithSelection(addressText);
     }
 
     if (!copiedOk) return;
@@ -90,7 +102,9 @@ export default function ProviderMap() {
           >
             Aquí nos encontrarás
           </h2>
-          <p className="text-support text-secondary">{provider.location}</p>
+          {provider.city ? (
+            <p className="text-support text-secondary">{provider.city}</p>
+          ) : null}
         </div>
 
         <button
@@ -104,9 +118,9 @@ export default function ProviderMap() {
       </div>
 
       <MapPreview
-        label={`Mapa de ubicación de ${provider.name}`}
-        markerTitle={MARKER_TITLE}
-        markerMeta={MARKER_META}
+        label={`Mapa de ubicación de ${displayName}`}
+        markerTitle={displayName}
+        markerMeta={markerMeta}
         className="h-72 sm:h-80 xl:h-104"
       />
 
@@ -118,8 +132,10 @@ export default function ProviderMap() {
           />
 
           <address className="flex min-w-0 flex-col text-note not-italic sm:text-control-sm">
-            <span className="font-bold text-body">{provider.address[0]}</span>
-            <span className="text-secondary">{provider.address[1]}</span>
+            <span className="font-bold text-body">{addressLines[0]}</span>
+            {addressLines[1] ? (
+              <span className="text-secondary">{addressLines[1]}</span>
+            ) : null}
           </address>
         </div>
 
@@ -164,9 +180,9 @@ export default function ProviderMap() {
 
             <div className="p-5">
               <MapPreview
-                label={`Mapa ampliado de ${provider.name}`}
-                markerTitle={MARKER_TITLE}
-                markerMeta={MARKER_META}
+                label={`Mapa ampliado de ${displayName}`}
+                markerTitle={displayName}
+                markerMeta={markerMeta}
                 className="h-[60vh] min-h-72"
               />
             </div>

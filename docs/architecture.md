@@ -275,7 +275,7 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 | `ServiceCategories` | `categories`, `value`, `onChange` | Tabs de categoría (`Tag`) derivados del catálogo cargado (orden de referencia del seed + categorías extra ordenadas); en mobile/tablet se desplazan horizontalmente |
 | `ServicesFilters` | `filters`, `totalCount`, `categoryCounts`, `priceBounds`, `onChange`, `onClear`, `onClose?`, `onApply?`, `className?` | Sidebar propio de Services (no es el Aside global); comunica cambios parciales del estado. Solo expone los filtros con correspondencia en el DTO real: categoría (con conteos) y precio (campos + slider, ocultos si el catálogo no declara precios). Los filtros legacy sin campo en el DTO (disponibilidad, ubicación, distancia, calificación) se retiraron en la migración. `onClose`/`onApply` añaden el cierre y el botón "Aplicar filtros" que solo se pintan por debajo de `xl` |
 | `ServicesToolbar` | `resultCount`, `sort`, `onSortChange`, `query`, `onClearQuery` | Contador dinámico (`aria-live`), término de búsqueda activo y `Select` de orden (Recomendados / Precio asc / Precio desc / Mejor calificación — la del proveedor de la oferta) |
-| `ServiceCard` | `offering`, `favorite`, `onToggleFavorite` | Card de una oferta (`id` = relación `providerServices`): `next/image` con `imageUrl` del servicio (chip de pata si falta), `Badge` de categoría, favorito por oferta, proveedor de ESA relación (nombre comercial enlazado a `/providers/[slug]`), ciudad, calificación + reseñas y duración del `service`. Precio del servicio ("Precio no disponible" si no lo declara). CTA "Ver Detalles" a `/services/<serviceId>?providerId=<providerId>`, que transporta la oferta completa |
+| `ServiceCard` | `offering`, `favorite`, `onToggleFavorite` | Card de una oferta (`id` = relación `providerServices`): `next/image` con `imageUrl` del servicio (chip de pata si falta), `Badge` de categoría, favorito por oferta, proveedor de ESA relación (nombre comercial enlazado a `/providers/<providerId>`, el `_id` real), ciudad, calificación + reseñas y duración del `service`. Precio del servicio ("Precio no disponible" si no lo declara). CTA "Ver Detalles" a `/services/<serviceId>?providerId=<providerId>`, que transporta la oferta completa |
 | `ServicesGrid` | `offerings`, `favorites`, `onToggleFavorite`, `onClearFilters` | 1 columna → 2 (`sm`) → 3 (`2xl`); delega el estado vacío en `ServicesEmpty` |
 | `ServicesEmpty` | `onClear` | Mensaje de "sin resultados" + "Limpiar filtros" |
 | `ServicesPagination` | `page`, `totalItems`, `onPageChange` | Calcula páginas desde `totalItems`, resumen "Mostrando X–Y de Z" y botones con `aria-current` |
@@ -290,7 +290,7 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 | `ServiceGallery` | `service` | Client Component: galería cuya foto principal es la `imageUrl` real del catálogo (con referencias locales como respaldo, sin duplicar la principal); píldora "Cuidado de confianza" y favorito (`aria-pressed`) sobre la foto principal |
 | `ServiceInfo` | `service`, `selectedProvider?`, `otherProviders` | Columna derecha (Server Component): antetítulo de categoría, `<h1>`, descripción, duración, proveedor de la oferta y flexibilidad. CTA "Solicitar Servicio" a `/services/request?serviceId=<ObjectId>&providerId=<ObjectId>` (deshabilitado sin oferta elegida). No hay selector: el proveedor llega por URL desde la card |
 | `ServiceProviders` | `service`, `selectedProvider?`, `otherProviders` | Proveedores activos del servicio resueltos en el server: **0** → "Este servicio no tiene proveedores disponibles actualmente."; **oferta elegida** → `ServiceProviderCard` + los demás como enlaces secundarios ("También lo ofrecen"); **varios sin `?providerId`** → lista de enlaces (uno por oferta, `/services/<serviceId>?providerId=<providerId>`) sin elegir ninguno en silencio |
-| `ServiceProviderCard` | `provider`, `title?` | Ficha del proveedor real (`businessName ?? name`, razón social, rating y ciudad · dirección opcionales) y enlace "Conocer al proveedor" a `/providers/[slug]` (ruta aún no migrada). El slug viene de `providerSlug` (`components/services/catalog.ts`) para no arrastrar el catálogo legacy al bundle |
+| `ServiceProviderCard` | `provider`, `title?` | Ficha del proveedor real (`businessName ?? name`, razón social, rating y ciudad · dirección opcionales) y enlace "Conocer al proveedor" a `/providers/<providerId>` (el `_id` real; sin slugs ni identificadores derivados del nombre) |
 | `ServiceAvailability` | — | Bloque "Flexibilidad para ti" (horario se acuerda tras la solicitud) |
 | `ServiceBenefits` | — | "Todo lo que necesita para estar bien": dos beneficios y nota previa a la visita (contenido de presentación, igual que en la fase estática) |
 | `ServiceReview` | — | Reseña de referencia en formato cita con `Avatar` (el catálogo no expone reviews) |
@@ -298,23 +298,35 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 
 `Gallery` (`components/ui/`) admite `badge`/`action` opcionales para superponer contenido en la foto principal y muestra el contador `n/total`.
 
-### Bloques de Dirección del Proveedor (`/providers/[id]/direccion`)
+### Bloques del detalle del proveedor (`/providers/[providerId]`)
+
+| Componente | Props | Comportamiento |
+|---|---|---|
+| `ProviderHeader` | — | Antetítulo, `<h1>` y descripción de la ruta |
+| `ProviderOverview` | `provider` | Hero con `imageUrl`/chip de pata, nombre comercial (y razón social si difiere), rating + reseñas y ciudad solo si el DTO los declara; sin categoría, verificación, estadísticas ni valoraciones inventadas |
+| `ProviderServices` | `providerId`, `services` | Card "Servicios ofrecidos" con el contador real; vacío explícito ("Este proveedor no tiene servicios activos por ahora.") sin rellenar con servicios ajenos |
+| `ProviderServiceItem` | `service`, `providerId` | Fila con nombre, descripción, duración y precio reales; CTA "Solicitar" a `/services/request?serviceId=<serviceId>&providerId=<providerId>` con el par de IDs de la relación |
+| `ProviderContact` | `provider` | Card "También estamos aquí" con teléfono/correo reales; se omite si el proveedor no declara ningún canal |
+| `ProviderLocation` | `provider` | Card "Ven a conocernos" con dirección y ciudad reales y enlace "Cómo llegar" a `/providers/<providerId>/direccion`; se omite sin ubicación |
+
+La ruta usa `[providerId]` = `_id` de MongoDB serializado (no hay slugs). `ProviderDetail` hace `await connection()`, valida el ID con el patrón de 24 hexadecimales, exige `findActiveProviderById()` (`active: true`), resuelve los servicios con `findActiveServicesByProviderId()` (relación `Provider ← ProviderService → Service` con las tres condiciones activas) y serializa con `toProviderResponse`/`toServiceResponse`. Un ID inválido, un proveedor inexistente o inactivo llaman a `notFound()`; no hay datos de ejemplo ni servicios que el proveedor no ofrezca.
+
+### Bloques de Dirección del Proveedor (`/providers/[providerId]/direccion`)
 
 | Componente | Props | Comportamiento |
 |---|---|---|
 | `ProviderAddressHeader` | — | `<h1>`, descripción y sello "Cerca de tu mascota" (dos columnas desde `md`) |
-| `ProviderAddressCard` | — | Identidad del proveedor (categoría, verificación, nombre, lema) y bloques de contacto: dirección, ciudad, teléfono, correo y horarios, leídos de `components/providers/data.ts` |
-| `ProviderMap` | — | Client Component: card "Aquí nos encontrarás" con `MapPreview`, ciudad, dirección, acción "Copiar" al portapapeles y "Ampliar mapa" que abre la vista grande en el `Modal` del kit (Escape y bloqueo de scroll como en `Gallery`) |
-| `ProviderVisitInfo` | — | Banner "Una visita sin complicaciones" con tres beneficios (Metro, acceso adaptado y cita previa): encabezado a la izquierda y beneficios en fila con divisores desde `xl` |
+| `ProviderAddressCard` | `provider` | Identidad real (nombre comercial y razón social) y filas de contacto solo para los campos que existen en `Provider`: `address`, `city`, `phone`, `email`; sin categoría, verificación, lema ni horarios |
+| `ProviderMap` | `provider` | Client Component: card "Aquí nos encontrarás" con `MapPreview`, ciudad y dirección reales, acción "Copiar" al portapapeles y "Ampliar mapa" que abre la vista grande en el `Modal` del kit (Escape y bloqueo de scroll como en `Gallery`); se omite sin dirección ni ciudad |
 | `MapPreview` (`ui/`) | `label?`, `markerTitle?`, `markerMeta?`, `className?` | Maqueta estática de mapa en SVG: manzanas giradas, avenida diagonal, zona verde, rótulos de calles, escala y atribución; marcador naranja con rótulo del proveedor, estación de metro y controles visuales. Sin librerías, tiles ni API; el marcador queda centrado en mobile y desplazado desde `md` |
 
-La ruta conserva el nombre de segmento `[id]` de `/providers/[id]` y muestra la página 404 si el `id` no coincide con el `slug` del dataset. Se llega a ella desde la card "Ven a conocernos" (`ProviderLocation`) del detalle del proveedor.
+La página se resuelve en el servidor con `findActiveProviderById()` y el mismo `notFound()` que el detalle (ObjectId inválido, proveedor inexistente o inactivo); no valida contra slugs ni contra `components/providers/data.ts` (eliminado). Se llega a ella desde la card "Ven a conocernos" (`ProviderLocation`) del detalle del proveedor.
 
 **Fuente de datos**: catálogo real de MongoDB como **ofertas `ProviderService`** enriquecidas. `/services` consume `GET /api/service-offerings` (`findActiveServiceOfferings()`: una entrada por relación activa, con su `Service` y su `Provider` activos; sin relaciones huérfanas) mediante `fetchServiceOfferings()` de `lib/service-requests-api.ts`; el `id` de cada oferta es el `_id` de la relación. El detalle resuelve server-side con `findActiveServiceById()` + `findActiveProvidersByServiceId()` (que exige la relación activa) y serializa con los DTO de las APIs (`toServiceResponse`/`toProviderResponse`). Un `serviceId` inválido/inexistente/inactivo o un `?providerId` sin relación activa responden 404; no hay fallback al catálogo legacy y la ruta es dinámica (sin `generateStaticParams`). La lógica de búsqueda/categoría/precio/orden de `/services` vive en `components/services/catalog.ts`.
 
 **Flujo de datos**: `GET /api/service-offerings` → búsqueda (nombre del servicio o del proveedor) / categoría → precio del sidebar → ordenamiento → paginación → ServiceCard (oferta completa: proveedor, ciudad, calificación, reseñas) → `/services/<serviceId>?providerId=<providerId>` → CTA → `/services/request?serviceId=&providerId=`. La búsqueda del Navbar (`AppSearchForm`) navega a `/services?q=<término>`; al cambiar cualquier filtro, búsqueda u orden la página vuelve a 1 (se deriva de la clave de la combinación activa, sin efectos).
 
-**Legacy**: `data/services.json` y `lib/services.ts` quedaron fuera del flujo de `/services`, `/services/[serviceId]` y `/services/request` (fase estática anterior). Se conservan sin consumidores para una limpieza posterior; `/providers/[id]` sigue siendo la página estática de referencia y no se migró en este bloque.
+**Legacy**: `data/services.json` y `lib/services.ts` quedaron fuera del flujo de `/services`, `/services/[serviceId]`, `/services/request` y del flujo de proveedores (fase estática anterior). Se conservan sin consumidores para una limpieza posterior. `components/providers/data.ts` y los bloques que solo existían para consumirlo (`ProviderBookingCard`, `ProviderHours`, `ProviderVisitInfo`) se eliminaron al migrar `/providers/[providerId]` a MongoDB.
 
 ## 4. Interactividad requerida (frontend, sin backend)
 

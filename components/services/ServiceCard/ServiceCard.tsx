@@ -14,7 +14,6 @@ import {
   formatCatalogPrice,
   formatCatalogRating,
   offeringProviderName,
-  providerSlug,
 } from "@/components/services/catalog";
 import type { ServiceOffering } from "@/lib/service-requests-api";
 
@@ -100,7 +99,7 @@ export default function ServiceCard({
         <div className="flex flex-col gap-1.5">
           <p className="flex items-center gap-1.5 text-control-sm text-body">
             <Link
-              href={`/providers/${providerSlug(provider.name)}`}
+              href={`/providers/${provider.id}`}
               className="min-w-0 truncate text-primary-600 transition-colors hover:text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
             >
               {providerName}

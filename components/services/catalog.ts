@@ -254,18 +254,3 @@ export function formatCatalogDuration(minutes: number): string {
 export function formatCatalogRating(rating: number): string {
   return rating.toString().replace(".", ",");
 }
-
-/**
- * Slug del enlace "Conocer al proveedor" hacia `/providers/[id]` (ruta aún no
- * migrada — ver `docs/architecture.md`). Mismo criterio que `providerSlug` de
- * `lib/services.ts` (legacy), declarado aquí para no arrastrar el catálogo
- * legacy al bundle del cliente.
- */
-export function providerSlug(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
