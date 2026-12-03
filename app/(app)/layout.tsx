@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import AppLayout from "@/components/layout/AppLayout/AppLayout";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/cookies";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import ServiceRequestsProvider from "@/lib/service-requests-context";
 
 /**
  * El área privada es deliberadamente bloqueante: la sesión debe resolverse
@@ -26,6 +27,10 @@ export const instant = false;
  * segmento se resuelve en tiempo de request aunque el proyecto tenga
  * `cacheComponents` habilitado. `AppLayout` es un Client Component que usa
  * `usePathname()`, por eso queda dentro de un límite de `Suspense`.
+ *
+ * `ServiceRequestsProvider` envuelve el shell completo: el Aside (badge de
+ * solicitudes), el Dashboard y Mis Mascotas comparten una sola lectura de
+ * `GET /api/service-requests` por ruta.
  */
 export default async function AuthenticatedLayout({
   children,
@@ -46,7 +51,9 @@ export default async function AuthenticatedLayout({
 
   return (
     <Suspense fallback={<div className="min-h-screen bg-surface-muted" />}>
-      <AppLayout user={user}>{children}</AppLayout>
+      <ServiceRequestsProvider>
+        <AppLayout user={user}>{children}</AppLayout>
+      </ServiceRequestsProvider>
     </Suspense>
   );
 }

@@ -7,6 +7,8 @@ import ChevronRight from "@/components/icons/chevron-right";
 import ClipboardList from "@/components/icons/clipboard-list";
 import PawPrint from "@/components/icons/paw-print";
 import { usePets } from "@/lib/use-pets";
+import { useServiceRequests } from "@/lib/service-requests-context";
+import { summarizeNextAppointment } from "@/lib/service-request-summary";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -39,26 +41,54 @@ const STATS: readonly Stat[] = [
   },
 ];
 
-/** Valor no disponible: el dato todavía no tiene fuente de verdad. */
+/** Valor no disponible: no hay dato (cita inexistente o error de la API). */
 const UNAVAILABLE = "—";
+
+/** Valor mientras la fuente todavía está cargando. */
+const PENDING = "…";
 
 /**
  * Resumen del Dashboard: tres tarjetas con chip de icono, número, etiqueta y
  * chevron, sobre el patrón de tarjeta del design system (blanca, borde
  * `#dce7e3`, radio 16, `--shadow-card`).
  *
- * Solo «Mascotas registradas» tiene datos reales: se lee de `/api/pets` con
- * `usePets` (la sesión HTTP-only identifica al propietario). Las citas y las
- * solicitudes todavía no existen como entidades en la base de datos, así que
- * sus tarjetas muestran un guion en lugar de un número inventado.
+ * Los tres datos son reales: las mascotas se leen de `/api/pets` con
+ * `usePets`, y las solicitudes, la próxima cita confirmada y su fecha salen de
+ * `useServiceRequests()` (`GET /api/service-requests`). Sin próxima cita se
+ * conserva el guion del estado vacío; nunca se muestra una cita inventada.
  */
 export default function DashboardStats() {
-  const { pets, loading, error } = usePets();
+  const {
+    pets,
+    loading: petsLoading,
+    error: petsError,
+  } = usePets();
+  const {
+    activeCount,
+    nextAppointment,
+    loading: requestsLoading,
+    error: requestsError,
+  } = useServiceRequests();
 
-  const petsValue = error ? UNAVAILABLE : loading ? "…" : pets.length;
+  const appointment = nextAppointment
+    ? summarizeNextAppointment(nextAppointment)
+    : null;
 
-  const valueFor = (stat: Stat): string | number =>
-    stat.key === "pets" ? petsValue : UNAVAILABLE;
+  const valueFor = (stat: Stat): string | number => {
+    switch (stat.key) {
+      case "pets":
+        if (petsError) return UNAVAILABLE;
+        return petsLoading ? PENDING : pets.length;
+      case "appointments":
+        if (requestsError) return UNAVAILABLE;
+        return requestsLoading
+          ? PENDING
+          : (appointment?.shortDate ?? UNAVAILABLE);
+      case "requests":
+        if (requestsError) return UNAVAILABLE;
+        return requestsLoading ? PENDING : (activeCount ?? UNAVAILABLE);
+    }
+  };
 
   return (
     <section aria-label="Resumen de tu actividad">
@@ -83,11 +113,6 @@ export default function DashboardStats() {
                     {valueFor(stat)}
                   </span>
                   <span className="text-support text-secondary">{label}</span>
-                  {stat.key === "pets" ? null : (
-                    <span className="sr-only">
-                      Información no disponible todavía
-                    </span>
-                  )}
                 </div>
 
                 <ChevronRight

@@ -16,6 +16,7 @@ import Bell from "@/components/icons/bell";
 import Moon from "@/components/icons/moon";
 import AppSearchForm from "@/components/layout/AppLayout/AppSearchForm";
 import type { PublicUser } from "@/lib/auth/public-user";
+import { useServiceRequests } from "@/lib/service-requests-context";
 
 import UserMenu, { UserAvatar } from "./UserMenu";
 
@@ -25,8 +26,6 @@ type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 interface AppNavItem {
   label: string;
   icon: IconComponent;
-  /** Indicador numérico a la derecha (Solicitudes). */
-  count?: number;
   href: string;
 }
 
@@ -35,7 +34,7 @@ interface AppNavItem {
 const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { label: "Inicio", icon: HouseHeart, href: "/dashboard" },
   { label: "Mis mascotas", icon: Footprints, href: "/my-pets" },
-  { label: "Solicitudes", icon: ClipboardList, count: 2, href: "/requests" },
+  { label: "Solicitudes", icon: ClipboardList, href: "/requests" },
   { label: "Servicios", icon: Heart, href: "/services" },
 ];
 
@@ -62,6 +61,10 @@ export interface AppLayoutProps {
  */
 export default function AppLayout({ user, children }: AppLayoutProps) {
   const pathname = usePathname();
+  /* Badge de "Solicitudes": pendientes + confirmadas reales. Mientras carga o
+     si la consulta falla no se pinta (el Badge no existe con valor 0). */
+  const { activeCount, loading, error } = useServiceRequests();
+  const requestsCount = loading || error ? null : activeCount;
 
   return (
     <div className="flex min-h-screen bg-surface-muted">
@@ -87,7 +90,7 @@ export default function AppLayout({ user, children }: AppLayoutProps) {
         {/* Navegación lateral. */}
         <nav aria-label="Secciones de la aplicación">
           <ul className="flex flex-col gap-1">
-            {APP_NAV_ITEMS.map(({ label, icon: Icon, count, href }) => (
+            {APP_NAV_ITEMS.map(({ label, icon: Icon, href }) => (
               <li key={label}>
                 <NavigationItem
                   label={label}
@@ -96,9 +99,9 @@ export default function AppLayout({ user, children }: AppLayoutProps) {
                   tone="on-primary"
                   icon={<Icon aria-hidden="true" className="size-5" />}
                   trailing={
-                    count ? (
+                    href === "/requests" && requestsCount ? (
                       <span className="inline-flex size-5 items-center justify-center rounded-full bg-accent text-badge font-bold text-surface">
-                        {count}
+                        {requestsCount}
                       </span>
                     ) : undefined
                   }

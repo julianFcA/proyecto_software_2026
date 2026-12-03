@@ -109,7 +109,9 @@ export default function MyPetsView() {
           </section>
         ) : (
           <>
-            {hasPets ? <MyPetsStats petCount={pets.length} /> : null}
+            {hasPets ? (
+              <MyPetsStats petCount={pets.length} pets={pets} />
+            ) : null}
 
             {error || actionError ? (
               <div
@@ -140,7 +142,7 @@ export default function MyPetsView() {
 
             {hasPets ? (
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:gap-5">
-                <UpcomingRequest />
+                <UpcomingRequest pets={pets} />
                 <PetWellbeingCard />
               </div>
             ) : null}
