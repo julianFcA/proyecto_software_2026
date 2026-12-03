@@ -665,12 +665,10 @@ Permite consultar rápidamente las mascotas de un usuario.
 ### ServiceRequests
 
 ```text
-userId
-petId
-status
+{ userId: 1, petId: 1, status: 1 }
 ```
 
-Estos índices facilitarán las consultas relacionadas con las solicitudes del usuario y el estado de las solicitudes.
+Índice compuesto que cubre las consultas por usuario (prefijo `userId`), por mascota dentro de ese usuario y por estado. Se inicializa junto con el resto de índices documentados en `lib/repositories/indexes.ts`.
 
 ### ProviderServices
 
