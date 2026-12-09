@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import ProviderHeader from "@/components/providers/ProviderHeader/ProviderHeader";
 import ProviderOverview from "@/components/providers/ProviderOverview/ProviderOverview";
 import ProviderServices from "@/components/providers/ProviderServices/ProviderServices";
+import ProviderBookingCard from "@/components/providers/ProviderBookingCard/ProviderBookingCard";
 import ProviderContact from "@/components/providers/ProviderContact/ProviderContact";
 import ProviderLocation from "@/components/providers/ProviderLocation/ProviderLocation";
 import ProviderTrustBanner from "@/components/providers/ProviderTrustBanner/ProviderTrustBanner";
@@ -93,7 +94,10 @@ async function ProviderDetail({ params }: ProviderDetailPageProps) {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
         <div className="flex min-w-0 flex-col gap-6">
-          <ProviderOverview provider={providerDto} />
+          <ProviderOverview
+            provider={providerDto}
+            categories={serviceDtos.map((service) => service.category)}
+          />
           <ProviderServices
             providerId={providerDto.id}
             services={serviceDtos}
@@ -101,6 +105,10 @@ async function ProviderDetail({ params }: ProviderDetailPageProps) {
         </div>
 
         <div className="flex min-w-0 flex-col gap-6">
+          <ProviderBookingCard
+            providerId={providerDto.id}
+            services={serviceDtos}
+          />
           <ProviderContact provider={providerDto} />
           <ProviderLocation provider={providerDto} />
         </div>

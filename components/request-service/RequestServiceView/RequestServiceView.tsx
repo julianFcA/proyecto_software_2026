@@ -53,8 +53,11 @@ function toErrorMessage(cause: unknown): string {
  * de la UI: se aplican únicamente si son ObjectIds presentes en los catálogos
  * activos (lo que también verifica que el proveedor ofrece el servicio) y si
  * el usuario aún no eligió; el POST siempre envía los IDs del estado ya
- * validado y el backend revalida todo. Sin parámetros, la página funciona como
- * ruta de entrada directa con selección manual.
+ * validado y el backend revalida todo. `?providerId=` sin `?serviceId=`
+ * (CTA de `ProviderBookingCard`) no preselecciona ningún servicio: el servicio
+ * queda por elegir y el proveedor se conserva cuando el usuario elige uno que
+ * ese proveedor ofrece. Sin parámetros, la página funciona como ruta de
+ * entrada directa con selección manual.
  */
 export default function RequestServiceView() {
   const searchParams = useSearchParams();
@@ -142,10 +145,13 @@ export default function RequestServiceView() {
   /* Proveedores del servicio seleccionado; una nueva selección cancela la
      petición anterior. Los estados de carga y el proveedor anterior se
      limpian en `handleChange`/`retryProviders`.
-     Preselección: `?providerId=` solo se aplica mientras el servicio siga
-     siendo el de la URL y el proveedor pertenezca a la lista (un proveedor
-     inactivo, con relación desactivada o de otro servicio se ignora). Si no
-     aplica, se conserva la auto-selección cuando hay un único proveedor. */
+     Preselección: `?providerId=` puede llegar con o sin `?serviceId=`. Con
+     servicio en la URL solo se aplica a ese servicio; sin servicio en la URL
+     (CTA de `ProviderBookingCard`) se aplica al que el usuario elija. En ambos
+     casos el proveedor debe pertenecer a la lista del servicio (un proveedor
+     inactivo, con relación desactivada o que no ofrece ese servicio se
+     ignora). Si no aplica, se conserva la auto-selección cuando hay un único
+     proveedor. */
   useEffect(() => {
     const serviceId = values.serviceId;
 
@@ -159,8 +165,12 @@ export default function RequestServiceView() {
 
         setProviders(list);
 
+        /* `?providerId=` sin `?serviceId=` no fija servicio: se aplica al
+           que el usuario elija, y la propia lista verifica que el proveedor
+           lo ofrezca. */
         const urlProviderId =
-          requestedProviderId !== null && serviceId === requestedServiceId
+          requestedProviderId !== null &&
+          (requestedServiceId === null || serviceId === requestedServiceId)
             ? requestedProviderId
             : null;
 

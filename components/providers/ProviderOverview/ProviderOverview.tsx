@@ -7,17 +7,29 @@ import type { ProviderCatalogItem } from "@/lib/service-requests-api";
 export interface ProviderOverviewProps {
   /** Proveedor activo tal como lo serializa `GET /api/providers`. */
   provider: ProviderCatalogItem;
+  /**
+   * Categorías de los servicios activos del proveedor, en el orden recibido.
+   * Alimentan el antetítulo: `Provider` no declara categoría propia, así que se
+   * deriva de `Service.category` (sin duplicados).
+   */
+  categories: readonly string[];
 }
 
 /**
- * Hero del proveedor: imagen, nombre, valoración, ciudad y descripción.
+ * Hero del proveedor: imagen, antetítulo de categoría, nombre, valoración,
+ * ciudad y descripción.
  *
- * Solo se pinta información de `Provider`: no hay categoría, sello de
- * verificación, estadísticas ni valoraciones inventadas porque el modelo no
- * los declara. Si el proveedor no tiene `imageUrl` se muestra el chip de pata.
+ * Todo se pinta desde `Provider`; el antetítulo se deriva de las categorías de
+ * sus servicios activos porque el modelo no declara categoría propia. No hay
+ * sello de verificación ni estadísticas porque no tienen campo que las
+ * respalde. Si el proveedor no tiene `imageUrl` se muestra el chip de pata.
  */
-export default function ProviderOverview({ provider }: ProviderOverviewProps) {
+export default function ProviderOverview({
+  provider,
+  categories,
+}: ProviderOverviewProps) {
   const displayName = provider.businessName ?? provider.name;
+  const categoryLabel = [...new Set(categories)].join(" · ");
   const showLegalName =
     provider.businessName !== undefined &&
     provider.businessName !== provider.name;
@@ -48,6 +60,12 @@ export default function ProviderOverview({ provider }: ProviderOverviewProps) {
 
       <div className="flex flex-col gap-3 p-5 xl:p-6">
         <div className="flex flex-col gap-1">
+          {categoryLabel ? (
+            <p className="text-eyebrow font-bold uppercase text-primary-600">
+              {categoryLabel}
+            </p>
+          ) : null}
+
           <h1 className="text-h2 text-primary-500">{displayName}</h1>
           {showLegalName ? (
             <p className="text-note text-secondary">{provider.name}</p>

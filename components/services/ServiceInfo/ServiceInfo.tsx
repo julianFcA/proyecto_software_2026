@@ -1,9 +1,14 @@
 import Button from "@/components/ui/Button";
 import Clock3 from "@/components/icons/clock-3";
+import MapPin from "@/components/icons/map-pin";
 import ShieldCheck from "@/components/icons/shield-check";
+import Star from "@/components/icons/star";
 import ServiceProviders from "@/components/services/ServiceProviders/ServiceProviders";
 import ServiceAvailability from "@/components/services/ServiceAvailability/ServiceAvailability";
-import { formatCatalogDuration } from "@/components/services/catalog";
+import {
+  formatCatalogDuration,
+  formatCatalogRating,
+} from "@/components/services/catalog";
 import type {
   ProviderCatalogItem,
   ServiceCatalogItem,
@@ -21,8 +26,13 @@ export interface ServiceInfoProps {
 }
 
 /**
- * Columna derecha del detalle (catálogo real): categoría, título, descripción
- * larga, duración, proveedor de la oferta y CTA hacia Solicitar Servicio.
+ * Columna derecha del detalle (catálogo real): categoría, título, valoración
+ * del proveedor, descripción, información rápida (duración y ciudad),
+ * proveedor de la oferta y CTA hacia Solicitar Servicio.
+ *
+ * La valoración y la ciudad son las del proveedor de la oferta
+ * (`Provider.rating`/`reviewCount`/`city`), no del servicio: se omiten cuando
+ * el proveedor no las declara o cuando no hay proveedor elegido.
  *
  * No hay selector: la navegación desde una card ya trae al proveedor
  * (`?providerId=`), y sin él la página solo muestra los disponibles como
@@ -39,6 +49,9 @@ export default function ServiceInfo({
   const requestHref = selectedProvider
     ? `/services/request?serviceId=${service.id}&providerId=${selectedProvider.id}`
     : null;
+  const providerRating = selectedProvider?.rating;
+  const providerReviewCount = selectedProvider?.reviewCount;
+  const providerCity = selectedProvider?.city;
 
   return (
     <section
@@ -58,18 +71,47 @@ export default function ServiceInfo({
           {service.name}
         </h1>
 
+        {providerRating !== undefined ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Star
+              aria-hidden="true"
+              className="size-4 shrink-0 fill-accent text-accent"
+            />
+            <span className="text-control-sm font-bold text-body">
+              {formatCatalogRating(providerRating)}
+            </span>
+            {providerReviewCount !== undefined ? (
+              <span className="text-support text-secondary">
+                · {providerReviewCount} reseñas
+              </span>
+            ) : null}
+          </p>
+        ) : null}
+
         <p className="text-description text-secondary">{service.description}</p>
       </div>
 
-      {service.durationMinutes !== undefined ? (
+      {service.durationMinutes !== undefined || providerCity !== undefined ? (
         <ul className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <li className="flex items-center gap-1.5 text-note text-secondary">
-            <Clock3
-              aria-hidden="true"
-              className="size-4 shrink-0 text-primary-600"
-            />
-            {formatCatalogDuration(service.durationMinutes)}
-          </li>
+          {service.durationMinutes !== undefined ? (
+            <li className="flex items-center gap-1.5 text-note text-secondary">
+              <Clock3
+                aria-hidden="true"
+                className="size-4 shrink-0 text-primary-600"
+              />
+              {formatCatalogDuration(service.durationMinutes)}
+            </li>
+          ) : null}
+
+          {providerCity !== undefined ? (
+            <li className="flex items-center gap-1.5 text-note text-secondary">
+              <MapPin
+                aria-hidden="true"
+                className="size-4 shrink-0 text-primary-600"
+              />
+              {providerCity}
+            </li>
+          ) : null}
         </ul>
       ) : null}
 

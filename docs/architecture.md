@@ -295,7 +295,6 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 | `ServiceProviderCard` | `provider`, `title?` | Ficha del proveedor real (`businessName ?? name`, razón social, rating y ciudad · dirección opcionales) y enlace "Conocer al proveedor" a `/providers/<providerId>` (el `_id` real; sin slugs ni identificadores derivados del nombre) |
 | `ServiceAvailability` | — | Bloque "Flexibilidad para ti" (horario se acuerda tras la solicitud) |
 | `ServiceBenefits` | — | "Todo lo que necesita para estar bien": dos beneficios y nota previa a la visita (contenido de presentación, igual que en la fase estática) |
-| `ServiceReview` | — | Reseña de referencia en formato cita con `Avatar` (el catálogo no expone reviews) |
 | `ServiceFooter` | — | Línea legal + enlaces Privacidad / Términos de uso / Ayuda |
 
 `Gallery` (`components/ui/`) admite `badge`/`action` opcionales para superponer contenido en la foto principal y muestra el contador `n/total`.

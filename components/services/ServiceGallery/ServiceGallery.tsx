@@ -20,6 +20,8 @@ const GALLERY_SOURCES = [
 
 export interface ServiceGalleryProps {
   service: ServiceCatalogItem;
+  /** Nombre visible del proveedor de la oferta, para el `alt` de las fotos. */
+  providerName?: string;
 }
 
 /**
@@ -27,7 +29,10 @@ export interface ServiceGalleryProps {
  * UI Kit y compone la píldora de confianza y el favorito sobre la foto
  * principal (estado local en cliente).
  */
-export default function ServiceGallery({ service }: ServiceGalleryProps) {
+export default function ServiceGallery({
+  service,
+  providerName,
+}: ServiceGalleryProps) {
   const [favorite, setFavorite] = useState(false);
 
   /* La foto principal es la real del catálogo (`imageUrl`); las de respaldo
@@ -40,7 +45,9 @@ export default function ServiceGallery({ service }: ServiceGalleryProps) {
   const images: GalleryImage[] = [primarySource, ...restSources].map(
     (src, index) => ({
       src,
-      alt: `${service.name} (foto ${index + 1})`,
+      alt: `${service.name}${
+        providerName ? ` · ${providerName}` : ""
+      } (foto ${index + 1})`,
     })
   );
 

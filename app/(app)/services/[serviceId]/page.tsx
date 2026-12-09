@@ -7,7 +7,6 @@ import ServiceBreadcrumb from "@/components/services/ServiceBreadcrumb/ServiceBr
 import ServiceGallery from "@/components/services/ServiceGallery/ServiceGallery";
 import ServiceInfo from "@/components/services/ServiceInfo/ServiceInfo";
 import ServiceBenefits from "@/components/services/ServiceBenefits/ServiceBenefits";
-import ServiceReview from "@/components/services/ServiceReview/ServiceReview";
 import ServiceFooter from "@/components/services/ServiceFooter/ServiceFooter";
 import { toServiceResponse } from "@/app/api/services/serialization";
 import { toProviderResponse } from "@/app/api/providers/serialization";
@@ -163,7 +162,14 @@ async function ServiceDetail({
           del DOM mantiene el CTA justo después de la galería. */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
         <div className="min-w-0 xl:col-start-1 xl:row-start-1">
-          <ServiceGallery service={serviceDto} />
+          <ServiceGallery
+            service={serviceDto}
+            providerName={
+              selectedProviderDto
+                ? (selectedProviderDto.businessName ?? selectedProviderDto.name)
+                : undefined
+            }
+          />
         </div>
 
         <div className="min-w-0 xl:col-start-2 xl:row-start-1">
@@ -176,10 +182,6 @@ async function ServiceDetail({
 
         <div className="min-w-0 xl:col-start-1 xl:row-start-2">
           <ServiceBenefits />
-        </div>
-
-        <div className="min-w-0 xl:col-start-1 xl:row-start-3">
-          <ServiceReview />
         </div>
       </div>
 
