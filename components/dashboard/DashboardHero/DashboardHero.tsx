@@ -65,10 +65,10 @@ export default function DashboardHero() {
             </span>
             <div className="flex min-w-0 flex-col">
               <p className="text-support font-bold text-primary-500">
-                100% verificados
+                Proveedores de confianza
               </p>
               <p className="text-note text-secondary">
-                Profesionales de confianza
+                Opciones para cada etapa
               </p>
             </div>
           </div>

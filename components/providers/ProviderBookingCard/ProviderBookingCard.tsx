@@ -1,14 +1,18 @@
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import Clock3 from "@/components/icons/clock-3";
 import { formatCatalogPrice } from "@/components/services/catalog";
-import type { ServiceCatalogItem } from "@/lib/service-requests-api";
+import type {
+  ProviderCatalogItem,
+  ServiceCatalogItem,
+} from "@/lib/service-requests-api";
 
 export interface ProviderBookingCardProps {
   /**
-   * `_id` real del proveedor; es el único ID que envía el CTA. El servicio lo
-   * elige el usuario en el flujo de solicitud: el "Desde" es informativo y no
-   * selecciona nada.
+   * Proveedor real del detalle. El CTA envía únicamente su `_id`: el servicio
+   * lo elige el usuario en el flujo de solicitud.
    */
-  providerId: string;
+  provider: ProviderCatalogItem;
   /** Servicios activos del proveedor, resueltos por `ProviderService` activo. */
   services: readonly ServiceCatalogItem[];
 }
@@ -28,29 +32,40 @@ function lowestPricedService(
 }
 
 /**
- * Card de reserva (columna derecha): propuesta, precio "Desde" y CTA principal
- * hacia el flujo real de solicitud.
+ * Card de reserva (columna derecha): disponibilidad, propuesta, precio "Desde",
+ * CTA principal y tiempo de respuesta.
  *
- * Restaura la composición de `34e9d4a` con datos reales únicamente: el "Desde"
- * es el `Service.price` mínimo de los servicios activos que ofrece el
- * proveedor (información comercial, no una preselección) y el CTA transporta
- * solo `providerId` al flujo de solicitud, donde el usuario elige el servicio
- * explícitamente.
- * No se pintan disponibilidad, tiempo de respuesta ni horarios porque el
- * modelo no los declara; sin servicios activos el CTA queda deshabilitado y no
- * se muestra ningún precio.
+ * El estado de la agenda sale de `acceptingNewAppointments`, nunca de `active`.
+ * El "Desde" es el `Service.price` mínimo de los servicios activos y el CTA
+ * transporta solo `providerId`; el usuario elige el servicio en el formulario.
+ * Los bloques sin dato real no se pintan.
  */
 export default function ProviderBookingCard({
-  providerId,
+  provider,
   services,
 }: ProviderBookingCardProps) {
   const pricedService = lowestPricedService(services);
   const requestHref =
-    services.length > 0 ? `/services/request?providerId=${providerId}` : null;
+    services.length > 0
+      ? `/services/request?providerId=${provider.id}`
+      : null;
   const priceFrom = pricedService?.price;
+  const acceptsAppointments = provider.acceptingNewAppointments;
 
   return (
     <section className="flex flex-col gap-4 rounded-card-lg border border-border bg-surface p-5 shadow-card xl:p-6">
+      {acceptsAppointments !== undefined ? (
+        acceptsAppointments ? (
+          <Badge type="success" showIndicator>
+            Disponible para nuevas citas
+          </Badge>
+        ) : (
+          <Badge type="disabled" showIndicator>
+            Agenda completa por ahora
+          </Badge>
+        )
+      ) : null}
+
       <div className="flex flex-col gap-2">
         <h2 className="text-form-title text-primary-500">
           Su bienestar empieza aquí
@@ -76,6 +91,13 @@ export default function ProviderBookingCard({
         label="Solicitar Servicio"
         className="w-full justify-center"
       />
+
+      {provider.responseTime ? (
+        <p className="flex items-center justify-center gap-1.5 text-center text-note text-secondary">
+          <Clock3 aria-hidden="true" className="size-4 shrink-0" />
+          {provider.responseTime}
+        </p>
+      ) : null}
     </section>
   );
 }

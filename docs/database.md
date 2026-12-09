@@ -274,7 +274,7 @@ El frontend deberá consumir los servicios mediante la API y no depender directa
 
 Representa a los proveedores de servicios disponibles en PetCare.
 
-Los proveedores serán datos predeterminados de demostración.
+Los proveedores son datos **ficticios de demostración** del prototipo académico: no representan negocios reales. Se cargan exclusivamente mediante `scripts/seed.ts`.
 
 ## 7.2 Colección
 
@@ -297,6 +297,14 @@ Provider {
   imageUrl?: string
   rating?: number
   reviewCount?: number
+  verified?: boolean
+  stats?: { value: string; label: string }[]
+  acceptingNewAppointments?: boolean
+  responseTime?: string
+  openingHours?: { days: string; hours: string }[]
+  openingHoursNote?: string
+  socials?: { label: string; href: string }[]
+  visitInfo?: { title: string; description: string }[]
   active: boolean
   createdAt: Date
   updatedAt: Date
@@ -318,7 +326,15 @@ Provider {
 | `imageUrl` | string | No | Imagen del proveedor |
 | `rating` | number | No | Calificación promedio |
 | `reviewCount` | number | No | Número de reseñas |
-| `active` | boolean | Sí | Indica si está disponible |
+| `verified` | boolean | No | Sello de proveedor verificado; no se deriva de `active` |
+| `stats` | `{ value, label }[]` | No | Tres cifras destacadas del hero |
+| `acceptingNewAppointments` | boolean | No | Disponibilidad de agenda; independiente de `active` |
+| `responseTime` | string | No | Tiempo de respuesta habitual en la card de reserva |
+| `openingHours` | `{ days, hours }[]` | No | Filas de horario de atención |
+| `openingHoursNote` | string | No | Nota al pie de los horarios |
+| `socials` | `{ label, href }[]` | No | Redes sociales del proveedor |
+| `visitInfo` | `{ title, description }[]` | No | Datos de acceso para la visita |
+| `active` | boolean | Sí | Indica si está disponible en el catálogo |
 | `createdAt` | Date | Sí | Fecha de creación |
 | `updatedAt` | Date | Sí | Fecha de actualización |
 
@@ -333,6 +349,14 @@ No se implementará:
 - Gestión de servicios por parte del proveedor.
 
 Los datos iniciales serán cargados mediante el script de seed.
+
+### 7.6 Datos de demostración
+
+El seed completa los nueve proveedores con datos ficticios, coherentes y diferenciados: verificación, tres estadísticas, disponibilidad, tiempo de respuesta, horarios, nota de atención, teléfono, correo, redes sociales y datos de visita. Ningún valor describe un negocio real.
+
+Los campos nuevos son opcionales. Si un proveedor no declara uno de ellos, la UI conserva la tarjeta y oculta solo ese bloque; nunca se rellena con valores inventados en el componente ni se usa `active` como sustituto de `verified` o `acceptingNewAppointments`.
+
+El seed sigue siendo idempotente: compara arrays y objetos por valor para no reescribir los nuevos campos en cada ejecución.
 
 ---
 

@@ -1,4 +1,10 @@
-import type { ProviderDocument } from "@/lib/models";
+import type {
+  ProviderDocument,
+  ProviderOpeningHour,
+  ProviderSocial,
+  ProviderStat,
+  ProviderVisitDetail,
+} from "@/lib/models";
 
 /**
  * Representación JSON de un proveedor del catálogo.
@@ -19,7 +25,20 @@ export type ProviderResponse = {
   imageUrl?: string;
   rating?: number;
   reviewCount?: number;
+  verified?: boolean;
+  stats?: ProviderStat[];
+  acceptingNewAppointments?: boolean;
+  responseTime?: string;
+  openingHours?: ProviderOpeningHour[];
+  openingHoursNote?: string;
+  socials?: ProviderSocial[];
+  visitInfo?: ProviderVisitDetail[];
 };
+
+/** Copiar una lista opcional solo si tiene elementos. */
+function copyList<T>(items: readonly T[] | undefined): T[] | undefined {
+  return items && items.length > 0 ? items.map((item) => ({ ...item })) : undefined;
+}
 
 /** Convertir el documento almacenado en el DTO público del catálogo. */
 export function toProviderResponse(provider: ProviderDocument): ProviderResponse {
@@ -60,6 +79,34 @@ export function toProviderResponse(provider: ProviderDocument): ProviderResponse
   if (provider.reviewCount !== undefined) {
     response.reviewCount = provider.reviewCount;
   }
+
+  if (provider.verified !== undefined) {
+    response.verified = provider.verified;
+  }
+
+  const stats = copyList(provider.stats);
+  if (stats) response.stats = stats;
+
+  if (provider.acceptingNewAppointments !== undefined) {
+    response.acceptingNewAppointments = provider.acceptingNewAppointments;
+  }
+
+  if (provider.responseTime !== undefined) {
+    response.responseTime = provider.responseTime;
+  }
+
+  const openingHours = copyList(provider.openingHours);
+  if (openingHours) response.openingHours = openingHours;
+
+  if (provider.openingHoursNote !== undefined) {
+    response.openingHoursNote = provider.openingHoursNote;
+  }
+
+  const socials = copyList(provider.socials);
+  if (socials) response.socials = socials;
+
+  const visitInfo = copyList(provider.visitInfo);
+  if (visitInfo) response.visitInfo = visitInfo;
 
   return response;
 }

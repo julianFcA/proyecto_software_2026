@@ -3,8 +3,9 @@ import ArrowRight from "@/components/icons/arrow-right";
 import ShieldCheck from "@/components/icons/shield-check";
 
 /**
- * Franja de confianza al pie de la página: mensaje de verificación de
- * proveedores y enlace visual a PetCare.
+ * Franja de confianza al pie de la página: mensaje de confianza sobre la
+ * información y los servicios del catálogo, sin afirmar que todos los
+ * proveedores están verificados.
  */
 export default function ProviderTrustBanner() {
   return (
@@ -15,8 +16,8 @@ export default function ProviderTrustBanner() {
           className="mt-0.5 size-4 shrink-0 text-primary-600"
         />
         <span>
-          Todos nuestros proveedores están verificados. Tú eliges con
-          tranquilidad; nosotros cuidamos de los detalles.
+          Encuentra información, servicios y proveedores para elegir la mejor
+          opción para tu mascota.
         </span>
       </p>
 

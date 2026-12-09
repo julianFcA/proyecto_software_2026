@@ -303,14 +303,18 @@ Los estados usan exclusivamente `pending`/`confirmed`/`completed`/`cancelled` (b
 
 | Componente | Props | Comportamiento |
 |---|---|---|
-| `ProviderHeader` | — | Antetítulo, `<h1>` y descripción de la ruta |
-| `ProviderOverview` | `provider` | Hero con `imageUrl`/chip de pata, nombre comercial (y razón social si difiere), rating + reseñas y ciudad solo si el DTO los declara; sin categoría, verificación, estadísticas ni valoraciones inventadas |
+| `ProviderHeader` | — | Barra superior con vuelta a `/services` y acciones visuales Compartir / Guardar |
+| `ProviderOverview` | `provider`, `categories` | Hero con `imageUrl`/chip de pata, badge "Proveedor verificado" si `verified`, antetítulo derivado de `Service.category`, nombre comercial, razón social si difiere, rating + reseñas, ciudad, descripción y tres `stats`; cada bloque se omite si el DTO no lo declara |
 | `ProviderServices` | `providerId`, `services` | Card "Servicios ofrecidos" con el contador real; vacío explícito ("Este proveedor no tiene servicios activos por ahora.") sin rellenar con servicios ajenos |
 | `ProviderServiceItem` | `service`, `providerId` | Fila con nombre, descripción, duración y precio reales; CTA "Solicitar" a `/services/request?serviceId=<serviceId>&providerId=<providerId>` con el par de IDs de la relación |
-| `ProviderContact` | `provider` | Card "También estamos aquí" con teléfono/correo reales; se omite si el proveedor no declara ningún canal |
+| `ProviderBookingCard` | `provider`, `services` | Card de reserva: badge de disponibilidad según `acceptingNewAppointments` (nunca `active`), precio "Desde" = `Service.price` mínimo de las ofertas activas, CTA que envía **solo** `providerId` y tiempo de respuesta `responseTime`; cada bloque es condicional |
+| `ProviderHours` | `openingHours`, `openingHoursNote` | Card "Horarios de atención" con filas día/rango y nota; se omite sin horarios |
 | `ProviderLocation` | `provider` | Card "Ven a conocernos" con dirección y ciudad reales y enlace "Cómo llegar" a `/providers/<providerId>/direccion`; se omite sin ubicación |
+| `ProviderContact` | `provider` | Card "También estamos aquí" con teléfono, correo y redes reales; se omite si no hay ningún canal |
 
 La ruta usa `[providerId]` = `_id` de MongoDB serializado (no hay slugs). `ProviderDetail` hace `await connection()`, valida el ID con el patrón de 24 hexadecimales, exige `findActiveProviderById()` (`active: true`), resuelve los servicios con `findActiveServicesByProviderId()` (relación `Provider ← ProviderService → Service` con las tres condiciones activas) y serializa con `toProviderResponse`/`toServiceResponse`. Un ID inválido, un proveedor inexistente o inactivo llaman a `notFound()`; no hay datos de ejemplo ni servicios que el proveedor no ofrezca.
+
+**Composición**: en escritorio, dos columnas (contenido principal + columna derecha de 400px). Izquierda: `ProviderOverview` → `ProviderServices`. Derecha: `ProviderBookingCard` → `ProviderHours` → `ProviderLocation` → `ProviderContact`. Ancho completo: `ProviderTrustBanner` → `ProviderFooter`. En tablet y móvil todo se apila en una columna. Todos los datos del catálogo son **ficticios de demostración** del prototipo académico y provienen de `Provider` en MongoDB mediante el DTO; los componentes no contienen datos de ejemplo.
 
 ### Bloques de Dirección del Proveedor (`/providers/[providerId]/direccion`)
 
@@ -319,6 +323,7 @@ La ruta usa `[providerId]` = `_id` de MongoDB serializado (no hay slugs). `Provi
 | `ProviderAddressHeader` | — | `<h1>`, descripción y sello "Cerca de tu mascota" (dos columnas desde `md`) |
 | `ProviderAddressCard` | `provider` | Identidad real (nombre comercial y razón social) y filas de contacto solo para los campos que existen en `Provider`: `address`, `city`, `phone`, `email`; sin categoría, verificación, lema ni horarios |
 | `ProviderMap` | `provider` | Client Component: card "Aquí nos encontrarás" con `MapPreview`, ciudad y dirección reales, acción "Copiar" al portapapeles y "Ampliar mapa" que abre la vista grande en el `Modal` del kit (Escape y bloqueo de scroll como en `Gallery`); se omite sin dirección ni ciudad |
+| `ProviderVisitInfo` | `items` | Banner "Una visita sin complicaciones" con los datos de acceso de `visitInfo`; se omite si el proveedor no los declara |
 | `MapPreview` (`ui/`) | `label?`, `markerTitle?`, `markerMeta?`, `className?` | Maqueta estática de mapa en SVG: manzanas giradas, avenida diagonal, zona verde, rótulos de calles, escala y atribución; marcador naranja con rótulo del proveedor, estación de metro y controles visuales. Sin librerías, tiles ni API; el marcador queda centrado en mobile y desplazado desde `md` |
 
 La página se resuelve en el servidor con `findActiveProviderById()` y el mismo `notFound()` que el detalle (ObjectId inválido, proveedor inexistente o inactivo); no valida contra slugs ni contra `components/providers/data.ts` (eliminado). Se llega a ella desde la card "Ven a conocernos" (`ProviderLocation`) del detalle del proveedor.
@@ -327,7 +332,7 @@ La página se resuelve en el servidor con `findActiveProviderById()` y el mismo 
 
 **Flujo de datos**: `GET /api/service-offerings` → búsqueda (nombre del servicio o del proveedor) / categoría → precio del sidebar → ordenamiento → paginación → ServiceCard (oferta completa: proveedor, ciudad, calificación, reseñas) → `/services/<serviceId>?providerId=<providerId>` → CTA → `/services/request?serviceId=&providerId=`. La búsqueda del Navbar (`AppSearchForm`) navega a `/services?q=<término>`; al cambiar cualquier filtro, búsqueda u orden la página vuelve a 1 (se deriva de la clave de la combinación activa, sin efectos).
 
-**Legacy**: `data/services.json` y `lib/services.ts` quedaron fuera del flujo de `/services`, `/services/[serviceId]`, `/services/request` y del flujo de proveedores (fase estática anterior). Se conservan sin consumidores para una limpieza posterior. `components/providers/data.ts` y los bloques que solo existían para consumirlo (`ProviderBookingCard`, `ProviderHours`, `ProviderVisitInfo`) se eliminaron al migrar `/providers/[providerId]` a MongoDB.
+**Legacy**: `data/services.json` y `lib/services.ts` quedaron fuera del flujo de `/services`, `/services/[serviceId]`, `/services/request` y del flujo de proveedores (fase estática anterior). Se conservan sin consumidores para una limpieza posterior. `components/providers/data.ts` ya no existe: el detalle se alimenta de MongoDB. `ProviderBookingCard`, `ProviderHours` y `ProviderVisitInfo` se recuperaron con props reales y render condicional.
 
 ## 4. Interactividad requerida (frontend, sin backend)
 

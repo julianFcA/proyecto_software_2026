@@ -7,6 +7,12 @@
  * y el servidor administra `userId`, `status`, `_id` y las fechas. Todas las
  * respuestas se normalizan a DTOs con `id`, nunca con `_id`.
  */
+import type {
+  ProviderOpeningHour,
+  ProviderSocial,
+  ProviderStat,
+  ProviderVisitDetail,
+} from "@/lib/models/provider";
 
 export interface ServiceCatalogItem {
   id: string;
@@ -30,6 +36,14 @@ export interface ProviderCatalogItem {
   imageUrl?: string;
   rating?: number;
   reviewCount?: number;
+  verified?: boolean;
+  stats?: ProviderStat[];
+  acceptingNewAppointments?: boolean;
+  responseTime?: string;
+  openingHours?: ProviderOpeningHour[];
+  openingHoursNote?: string;
+  socials?: ProviderSocial[];
+  visitInfo?: ProviderVisitDetail[];
 }
 
 export type ServiceRequestStatus =
@@ -208,6 +222,60 @@ function toService(value: unknown): ServiceCatalogItem | null {
   };
 }
 
+/** Lista opcional: ausente, vacía o con elementos inválidos → `undefined`. */
+function optionalList<T>(
+  value: unknown,
+  parse: (item: unknown) => T | null
+): T[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+
+  const items = value
+    .map(parse)
+    .filter((item): item is T => item !== null);
+
+  return items.length > 0 ? items : undefined;
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function toProviderStat(value: unknown): ProviderStat | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.value !== "string" || typeof value.label !== "string") {
+    return null;
+  }
+
+  return { value: value.value, label: value.label };
+}
+
+function toProviderOpeningHour(value: unknown): ProviderOpeningHour | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.days !== "string" || typeof value.hours !== "string") {
+    return null;
+  }
+
+  return { days: value.days, hours: value.hours };
+}
+
+function toProviderSocial(value: unknown): ProviderSocial | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.label !== "string" || typeof value.href !== "string") {
+    return null;
+  }
+
+  return { label: value.label, href: value.href };
+}
+
+function toProviderVisitDetail(value: unknown): ProviderVisitDetail | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.title !== "string" || typeof value.description !== "string") {
+    return null;
+  }
+
+  return { title: value.title, description: value.description };
+}
+
 function toProvider(value: unknown): ProviderCatalogItem | null {
   if (!isRecord(value)) return null;
 
@@ -231,6 +299,16 @@ function toProvider(value: unknown): ProviderCatalogItem | null {
     imageUrl: optionalString(value.imageUrl),
     rating: optionalNumber(value.rating),
     reviewCount: optionalNumber(value.reviewCount),
+    verified: optionalBoolean(value.verified),
+    stats: optionalList(value.stats, toProviderStat),
+    acceptingNewAppointments: optionalBoolean(
+      value.acceptingNewAppointments
+    ),
+    responseTime: optionalString(value.responseTime),
+    openingHours: optionalList(value.openingHours, toProviderOpeningHour),
+    openingHoursNote: optionalString(value.openingHoursNote),
+    socials: optionalList(value.socials, toProviderSocial),
+    visitInfo: optionalList(value.visitInfo, toProviderVisitDetail),
   };
 }
 

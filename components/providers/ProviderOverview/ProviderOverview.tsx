@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Badge from "@/components/ui/Badge";
 import MapPin from "@/components/icons/map-pin";
 import PawPrint from "@/components/icons/paw-print";
 import Star from "@/components/icons/star";
@@ -16,13 +17,13 @@ export interface ProviderOverviewProps {
 }
 
 /**
- * Hero del proveedor: imagen, antetítulo de categoría, nombre, valoración,
- * ciudad y descripción.
+ * Hero del proveedor: imagen principal, sello de verificación, antetítulo de
+ * categoría, nombre comercial, razón social, valoración, ciudad, descripción y
+ * tres estadísticas.
  *
- * Todo se pinta desde `Provider`; el antetítulo se deriva de las categorías de
- * sus servicios activos porque el modelo no declara categoría propia. No hay
- * sello de verificación ni estadísticas porque no tienen campo que las
- * respalde. Si el proveedor no tiene `imageUrl` se muestra el chip de pata.
+ * Todos los bloques se pintan solo si `Provider` los declara. Un proveedor sin
+ * `verified` o sin `stats` conserva la tarjeta y oculta únicamente esas filas:
+ * no se inventan valores ni se usa `active` como sustituto.
  */
 export default function ProviderOverview({
   provider,
@@ -33,8 +34,8 @@ export default function ProviderOverview({
   const showLegalName =
     provider.businessName !== undefined &&
     provider.businessName !== provider.name;
-  const hasMeta =
-    provider.rating !== undefined || provider.city !== undefined;
+  const hasMeta = provider.rating !== undefined || provider.city !== undefined;
+  const stats = provider.stats ?? [];
 
   return (
     <section className="overflow-hidden rounded-card-lg border border-border bg-surface shadow-card">
@@ -56,9 +57,19 @@ export default function ProviderOverview({
             <PawPrint className="size-12" />
           </span>
         )}
+
+        {provider.verified ? (
+          <Badge
+            type="success"
+            showIndicator
+            className="absolute left-4 top-4 xl:left-6 xl:top-6"
+          >
+            Proveedor verificado
+          </Badge>
+        ) : null}
       </div>
 
-      <div className="flex flex-col gap-3 p-5 xl:p-6">
+      <div className="flex flex-col gap-5 p-5 xl:p-6">
         <div className="flex flex-col gap-1">
           {categoryLabel ? (
             <p className="text-eyebrow font-bold uppercase text-primary-600">
@@ -103,6 +114,19 @@ export default function ProviderOverview({
         ) : null}
 
         <p className="text-control-sm text-secondary">{provider.description}</p>
+
+        {stats.length > 0 ? (
+          <ul className="grid grid-cols-3 gap-3 border-t border-border pt-5">
+            {stats.map(({ value, label }) => (
+              <li key={label} className="flex min-w-0 flex-col gap-1">
+                <span className="text-price font-bold leading-none text-primary-500">
+                  {value}
+                </span>
+                <span className="text-note text-secondary">{label}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </section>
   );

@@ -20,8 +20,8 @@ export default function ServicesInfo() {
             Cuidado verificado de principio a fin
           </h2>
           <p className="text-support text-secondary">
-            Cada proveedor pasa por una revisión de identidad y de experiencia
-            antes de publicar sus servicios.
+            Los proveedores muestran un sello de verificación cuando PetCare
+            revisa su identidad y experiencia.
           </p>
         </div>
       </div>

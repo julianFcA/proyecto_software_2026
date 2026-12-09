@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import ProviderAddressHeader from "@/components/providers/ProviderAddressHeader/ProviderAddressHeader";
 import ProviderAddressCard from "@/components/providers/ProviderAddressCard/ProviderAddressCard";
 import ProviderMap from "@/components/providers/ProviderMap/ProviderMap";
+import ProviderVisitInfo from "@/components/providers/ProviderVisitInfo/ProviderVisitInfo";
 import { toProviderResponse } from "@/app/api/providers/serialization";
 import { findActiveProviderById } from "@/lib/repositories/providers";
 
@@ -83,6 +84,8 @@ async function ProviderAddressContent({ params }: ProviderAddressPageProps) {
         <ProviderAddressCard provider={providerDto} />
         <ProviderMap provider={providerDto} />
       </div>
+
+      <ProviderVisitInfo items={providerDto.visitInfo} />
     </div>
   );
 }
